@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Build outputs
+frontend/dist/
+frontend/.next/
+
+# Environment variables (never commit these!)
+.env
+.env.local
+.env.prod*
+frontend/.env*
+frontend/.env.local
+
+# Supabase credentials (never commit these!)
+supabase/functions/**/.env
+
+# Database dumps
+*.sql
+
+# Log files
+*.log
+logs/
+
+# Local tool configuration
+.bun/
+
+# Supabase internal
+.supabase/
+
+# TypeScript temporary files
+*.tsbuildinfo
+.node_modules/.tmp/
+
+# Frontend specific
+frontend/tsconfig.app.tsbuildinfo
+frontend/.vercel
