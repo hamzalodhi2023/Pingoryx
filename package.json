@@ -4,8 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "dev": "cd frontend && bun run dev",
     "test": "vitest run",
-    "dev": "vitest watch"
+    "test:watch": "vitest watch",
+    "build": "cd frontend && bun run build"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.39.0",

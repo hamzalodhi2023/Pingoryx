@@ -1,8 +1,9 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useUser } from '@clerk/clerk-react'
 import DashboardLayout from '../components/layout/DashboardLayout'
 
 import { Bell, User, Building2, Save } from 'lucide-react'
+import { isSupabaseConfigured } from '../lib/supabase'
 
 export default function SettingsPage() {
   const { user } = useUser()
@@ -17,6 +18,16 @@ export default function SettingsPage() {
   })
   const [saving, setSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState('')
+  const [showSetupScreen, setShowSetupScreen] = useState(true)
+
+  // Check if Supabase is configured
+  useEffect(() => {
+    if (!isSupabaseConfigured()) {
+      setShowSetupScreen(true)
+    } else {
+      setShowSetupScreen(false)
+    }
+  }, [])
 
   const tabs = [
     { id: 'profile', label: 'Profile', icon: User },
@@ -25,6 +36,12 @@ export default function SettingsPage() {
   ]
 
   const handleSaveNotifications = async () => {
+    // If Supabase is not configured, show setup screen instead of attempting save
+    if (!isSupabaseConfigured()) {
+      setShowSetupScreen(true)
+      return
+    }
+
     setSaving(true)
     setSaveMessage('')
     try {
@@ -47,6 +64,35 @@ export default function SettingsPage() {
     }))
   }
 
+  // If Supabase is not configured, render setup screen
+  if (showSetupScreen) {
+    return (
+      <DashboardLayout>
+        <div className="min-h-screen bg-surface flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-xl border border-border p-8 shadow-lg text-center">
+            <div className="w-16 h-16 bg-accent text-white rounded-full flex items-center justify-center text-xl font-bold mx-auto mb-4">
+              ⚙️
+            </div>
+            <h2 className="text-2xl font-bold text-primary mb-4">Supabase Not Configured</h2>
+            <p className="text-gray-600 mb-6">
+              Connect your Supabase project to save notification preferences.
+            </p>
+            <p className="text-gray-500 text-sm mb-8">
+              Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables
+              to get started.
+            </p>
+            <button
+              onClick={() => location.reload()}
+              className="w-full bg-accent text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-600 transition-colors"
+            >
+              I'll add these later
+            </button>
+          </div>
+        </div>
+      </DashboardLayout>
+    )
+  }
+
   return (
     <DashboardLayout>
       <div className="space-y-6">
@@ -61,11 +107,7 @@ export default function SettingsPage() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${
-                activeTab === tab.id
-                  ? 'border-accent text-accent'
-                  : 'border-transparent text-gray-600 hover:text-gray-900'
-              }`}
+              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-0 transition-colors ${activeTab === tab.id ? 'border-b-2 border-accent text-accent' : 'border-b-0 border-transparent text-gray-600 hover:text-gray-900'}`}
             >
               <tab.icon size={16} />
               {tab.label}
@@ -103,7 +145,9 @@ export default function SettingsPage() {
                   disabled
                   className="w-full px-4 py-2 border border-border rounded-lg bg-gray-50 text-gray-500 cursor-not-allowed"
                 />
-                <p className="text-xs text-gray-500 mt-1">Email is managed by Clerk authentication</p>
+                <p className="text-xs text-gray-500 mt-1">
+                  Email is managed by Clerk authentication
+                </p>
               </div>
             </div>
           </div>
@@ -240,11 +284,7 @@ export default function SettingsPage() {
                     <button
                       key={severity}
                       onClick={() => toggleSeverity(severity)}
-                      className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                        notificationPrefs.incident_severity_levels.includes(severity)
-                          ? 'bg-accent text-white'
-                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                      }`}
+                      className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${notificationPrefs.incident_severity_levels.includes(severity) ? 'bg-accent text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
                     >
                       {severity.charAt(0).toUpperCase() + severity.slice(1)}
                     </button>
@@ -254,11 +294,7 @@ export default function SettingsPage() {
 
               {saveMessage && (
                 <div
-                  className={`p-3 rounded-lg text-sm ${
-                    saveMessage.includes('success')
-                      ? 'bg-green-50 border border-green-200 text-green-700'
-                      : 'bg-red-50 border border-red-200 text-red-700'
-                  }`}
+                  className={`p-3 rounded-lg text-sm ${saveMessage.includes('success') ? 'bg-green-50 border border-green-200 text-green-700' : 'bg-red-50 border border-red-200 text-red-700'}`}
                 >
                   {saveMessage}
                 </div>
@@ -269,8 +305,7 @@ export default function SettingsPage() {
                 disabled={saving}
                 className="flex items-center gap-2 bg-accent text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-600 transition-colors disabled:opacity-50"
               >
-                <Save size={18} />
-                {saving ? 'Saving...' : 'Save Preferences'}
+                <Save size={18} /> {saving ? 'Saving...' : 'Save Preferences'}
               </button>
             </div>
           </div>

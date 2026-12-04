@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import DashboardLayout from '../components/layout/DashboardLayout'
-import { supabase } from '../lib/supabase'
+import { isSupabaseConfigured, safeSupabaseQuery } from '../lib/supabase'
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { BarChart3, TrendingUp, Clock, Activity } from 'lucide-react'
 
@@ -9,16 +9,25 @@ export default function AnalyticsPage() {
 
   const [loading, setLoading] = useState(true)
   const [hasData, setHasData] = useState(false)
+  const [showSetupScreen, setShowSetupScreen] = useState(true)
 
   useEffect(() => {
-    // Check if we have any monitoring data
+    // Check if Supabase is configured
+    if (!isSupabaseConfigured()) {
+      setShowSetupScreen(true)
+      setLoading(false)
+      return
+    }
+
     const checkData = async () => {
       try {
-        const { count } = await supabase
-          .from('monitor_check_history')
-          .select('*', { count: 'exact', head: true })
+        // Use safe query function
+        const { data } = await safeSupabaseQuery<( { count: number } )>(client =>
+          client.from('monitor_check_history')
+            .select('*', { count: 'exact', head: true })
+        )
 
-        setHasData((count || 0) > 0)
+        setHasData((data?.count || 0) > 0)
       } catch (error) {
         console.error('Error checking analytics data:', error)
       } finally {
@@ -27,7 +36,36 @@ export default function AnalyticsPage() {
     }
 
     checkData()
-  }, [])
+  }, [isSupabaseConfigured])
+
+  // If Supabase is not configured, show setup screen
+  if (showSetupScreen) {
+    return (
+      <DashboardLayout>
+        <div className="min-h-screen bg-surface flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-xl border border-border p-8 shadow-lg text-center">
+            <div className="w-16 h-16 bg-accent text-white rounded-full flex items-center justify-center text-xl font-bold mx-auto mb-4">
+              ⚙️
+            </div>
+            <h2 className="text-2xl font-bold text-primary mb-4">Supabase Not Configured</h2>
+            <p className="text-gray-600 mb-6">
+              Connect your Supabase project to enable analytics.
+            </p>
+            <p className="text-gray-500 text-sm mb-8">
+              Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables
+              to get started.
+            </p>
+            <button
+              onClick={() => location.reload()}
+              className="w-full bg-accent text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-600 transition-colors"
+            >
+              I'll add these later
+            </button>
+          </div>
+        </div>
+      </DashboardLayout>
+    )
+  }
 
   // Sample data for demonstration (will be replaced with real data when monitoring is active)
   const sampleResponseTimeData = [
@@ -79,6 +117,7 @@ export default function AnalyticsPage() {
           </div>
         ) : (
           <>
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Response Time Chart */}
               <div className="bg-white p-6 rounded-xl border border-border shadow-sm">
