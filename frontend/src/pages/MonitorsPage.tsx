@@ -1,284 +1,269 @@
-import { useEffect, useState } from 'react'
-
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Play, Pause, Plus, Search, Trash2 } from 'lucide-react'
 import DashboardLayout from '../components/layout/DashboardLayout'
-import { isSupabaseConfigured, safeSupabaseQuery } from '../lib/supabase'
-import type { ApiMonitor } from '../lib/database-types'
-import { insertApiMonitorSchema } from '../lib/schemas'
-import { Monitor, Plus, Search, Edit, Trash2, Power, PowerOff } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorBanner,
+  Input,
+  PageHeader,
+  Skeleton,
+  cx,
+} from '../components/ui'
+import { useApp } from '../context/AppContext'
+import {
+  deleteMonitor,
+  fetchAnalytics,
+  fetchMonitors,
+  requestMonitorCheck,
+  updateMonitor,
+} from '../lib/api'
+import { formatMs, formatUptime, intervalLabel, relativeTime, statusTone } from '../lib/format'
+import type { AnalyticsMonitor, Monitor, WorkspaceAnalytics } from '../lib/types'
 
 export default function MonitorsPage() {
-
-  const [monitors, setMonitors] = useState<ApiMonitor[]>([])
+  const { client, workspace, canWrite } = useApp()
+  const [monitors, setMonitors] = useState<Monitor[]>([])
+  const [analytics, setAnalytics] = useState<WorkspaceAnalytics | null>(null)
   const [loading, setLoading] = useState(true)
-  const [showCreateForm, setShowCreateForm] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [formData, setFormData] = useState({
-    name: '',
-    url: '',
-    method: 'GET',
-    check_interval: 60,
-  })
-  const [formError, setFormError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [showSetupScreen, setShowSetupScreen] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    if (!client || !workspace) return
+    setLoading(true)
+    setError(null)
+    try {
+      const to = new Date()
+      const from = new Date(to.getTime() - 24 * 60 * 60 * 1000)
+      const [nextMonitors, nextAnalytics] = await Promise.all([
+        fetchMonitors(client, workspace.id),
+        fetchAnalytics(client, workspace.id, from, to),
+      ])
+      setMonitors(nextMonitors)
+      setAnalytics(nextAnalytics)
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Could not load monitors.')
+    } finally {
+      setLoading(false)
+    }
+  }, [client, workspace])
 
   useEffect(() => {
-    // Check if Supabase is configured
-    if (!isSupabaseConfigured()) {
-      setShowSetupScreen(true)
-      setLoading(false)
+    void load()
+  }, [load])
+
+  const statsByMonitor = useMemo(() => {
+    const map = new Map<string, AnalyticsMonitor>()
+    for (const monitor of analytics?.monitors ?? []) map.set(monitor.id, monitor)
+    return map
+  }, [analytics])
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return monitors
+    return monitors.filter(
+      (monitor) =>
+        monitor.name.toLowerCase().includes(needle) || monitor.url.toLowerCase().includes(needle),
+    )
+  }, [monitors, query])
+
+  const togglePause = async (monitor: Monitor) => {
+    if (!client) return
+    setBusyId(monitor.id)
+    try {
+      await updateMonitor(client, monitor.id, { is_active: !monitor.is_active })
+      await load()
+    } catch (toggleError) {
+      setError(toggleError instanceof Error ? toggleError.message : 'Could not update the monitor.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const runNow = async (monitor: Monitor) => {
+    if (!client) return
+    setBusyId(monitor.id)
+    try {
+      await requestMonitorCheck(client, monitor.id)
+      setError(null)
+    } catch (runError) {
+      setError(runError instanceof Error ? runError.message : 'Could not schedule a check.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const remove = async (monitor: Monitor) => {
+    if (!client) return
+    if (!window.confirm(`Delete "${monitor.name}"? Its check history and incidents are removed too.`)) {
       return
     }
-
-    fetchMonitors()
-  }, [isSupabaseConfigured])
-
-  const fetchMonitors = async () => {
+    setBusyId(monitor.id)
     try {
-      const { data, error } = await safeSupabaseQuery<ApiMonitor[]>(client =>
-        client.from('api_monitors')
-          .select('*')
-          .order('created_at', { ascending: false })
+      await deleteMonitor(client, monitor.id)
+      await load()
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : 'Could not delete the monitor. Resolve its open incidents first.',
       )
-
-      if (error) throw error
-      setMonitors(data || [])
-    } catch (error) {
-      console.error('Error fetching monitors:', error)
     } finally {
-      setLoading(false)
+      setBusyId(null)
     }
-  }
-
-  const handleCreateMonitor = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setFormError('')
-    setSubmitting(true)
-
-    try {
-      // Validate with Zod
-      const validated = insertApiMonitorSchema.safeParse({...formData, organization_id: '00000000-0000-0000-0000-000000000000'})
-
-      if (!validated.success) {
-        setFormError('Please check your input values')
-        return
-      }
-
-      // TODO: In production, organization_id should be determined server-side
-      // For now, show info about backend integration
-      setFormError('Monitor creation requires backend integration. Please configure Supabase and Clerk first.')
-    } catch (error) {
-      setFormError('Failed to create monitor')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  // If Supabase is not configured, show setup screen
-  if (showSetupScreen) {
-    return (
-      <DashboardLayout>
-        <div className="min-h-screen bg-surface flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-xl border border-border p-8 shadow-lg text-center">
-            <div className="w-16 h-16 bg-accent text-white rounded-full flex items-center justify-center text-xl font-bold mx-auto mb-4">
-              ⚙️
-            </div>
-            <h2 className="text-2xl font-bold text-primary mb-4">Supabase Not Configured</h2>
-            <p className="text-gray-600 mb-6">
-              Connect your Supabase project to manage API monitors.
-            </p>
-            <p className="text-gray-500 text-sm mb-8">
-              Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables
-              to get started.
-            </p>
-            <button
-              onClick={() => location.reload()}
-              className="w-full bg-accent text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-600 transition-colors"
-            >
-              I'll add these later
-            </button>
-          </div>
-        </div>
-      </DashboardLayout>
-    )
   }
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-primary text-primary">Monitors</h2>
-            <p className="text-gray-600">Manage your API monitors</p>
-          </div>
-          <button
-            onClick={() => setShowCreateForm(!showCreateForm)}
-            className="flex items-center gap-2 bg-accent text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-600 transition-colors"
-          >
-            <Plus size={20} /> Add Monitor
-          </button>
-        </div>
+        <PageHeader
+          title="Monitors"
+          description="Every HTTP endpoint Pingoryx checks for this workspace."
+          actions={
+            canWrite ? (
+              <Link to="/monitors/new">
+                <Button>
+                  <Plus size={16} /> New monitor
+                </Button>
+              </Link>
+            ) : null
+          }
+        />
 
-        {/* Create Form */}
-        {showCreateForm && (
-          <div className="bg-white rounded-xl border border-border p-6 shadow-sm">
-            <h3 className="text-lg font-semibold text-primary mb-4">Create New Monitor</h3>
-            <form onSubmit={handleCreateMonitor} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Monitor Name
-                </label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-4 py-2 border border-border rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent outline-none"
-                  placeholder="My API"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  URL
-                </label>
-                <input
-                  type="url"
-                  value={formData.url}
-                  onChange={(e) => setFormData({ ...formData, url: e.target.value })}
-                  className="w-full px-4 py-2 border border-border rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent outline-none"
-                  placeholder="https://api.example.com/health"
-                  required
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Method
-                  </label>
-                  <select
-                    value={formData.method}
-                    onChange={(e) => setFormData({ ...formData, method: e.target.value })}
-                    className="w-full px-4 py-2 border border-border rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent outline-none"
-                  >
-                    <option value="GET">GET</option>
-                    <option value="POST">POST</option>
-                    <option value="PUT">PUT</option>
-                    <option value="DELETE">DELETE</option>
-                    <option value="HEAD">HEAD</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Check Interval (seconds)
-                  </label>
-                  <input
-                    type="number"
-                    value={formData.check_interval}
-                    onChange={(e) => setFormData({ ...formData, check_interval: parseInt(e.target.value) })}
-                    className="w-full px-4 py-2 border border-border rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent outline-none"
-                    min={30}
-                  />
-                </div>
-              </div>
+        {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
 
-              {formError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-                  {formError}
-                </div>
-              )}
-
-              <div className="flex gap-3">
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="bg-accent text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-600 transition-colors disabled:opacity-50"
-                >
-                  {submitting ? 'Creating...' : 'Create Monitor'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateForm(false)}
-                  className="border border-border text-gray-700 px-6 py-2 rounded-lg font-medium hover:bg-gray-50 transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* Search */}
-        <div className="relative">
-          <Search size={20} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search monitors..."
-            className="w-full pl-10 pr-4 py-2 border border-border rounded-lg focus:ring-2 focus:ring-accent focus:border-transparent outline-none"
+        <div className="relative max-w-sm">
+          <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search monitors"
+            className="pl-9"
+            aria-label="Search monitors"
           />
         </div>
 
-        {/* Monitors List Section */}
-        <div className="my-6">
-          {loading ? (
-            <div className="space-y-4">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="bg-white p-6 rounded-xl border border-border animate-pulse">
-                  <div className="h-4 bg-gray-200 rounded w-32 mb-2" />
-                  <div className="h-3 bg-gray-200 rounded w-48" />
-                </div>
-              ))}
+        {loading ? (
+          <div className="space-y-3">
+            {[0, 1, 2].map((key) => (
+              <Skeleton key={key} className="h-20 w-full" />
+            ))}
+          </div>
+        ) : monitors.length === 0 ? (
+          <EmptyState
+            title="No monitors yet"
+            description="Add your first endpoint and Pingoryx will start recording uptime, latency and incidents."
+            action={
+              canWrite ? (
+                <Link to="/monitors/new">
+                  <Button>
+                    <Plus size={16} /> Create monitor
+                  </Button>
+                </Link>
+              ) : undefined
+            }
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState title="No monitors match your search" description="Try a different name or URL." />
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-edge bg-panel shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead className="border-b border-edge bg-canvas text-left text-xs uppercase tracking-wide text-muted">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Monitor</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium">Uptime 24h</th>
+                    <th className="px-4 py-3 font-medium">Avg</th>
+                    <th className="px-4 py-3 font-medium">Interval</th>
+                    <th className="px-4 py-3 font-medium">Last check</th>
+                    <th className="px-4 py-3 text-right font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((monitor) => {
+                    const stats = statsByMonitor.get(monitor.id)
+                    const status = !monitor.is_active
+                      ? 'paused'
+                      : stats?.last_status ?? 'unknown'
+                    return (
+                      <tr key={monitor.id} className="border-b border-edge last:border-0 hover:bg-canvas/60">
+                        <td className="px-4 py-3">
+                          <Link to={`/monitors/${monitor.id}`} className="font-medium text-ink hover:text-accent">
+                            {monitor.name}
+                          </Link>
+                          <p className="mt-0.5 max-w-xs truncate text-xs text-muted">
+                            <span className="font-mono">{monitor.method}</span> {monitor.url}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge tone={statusTone(status)}>{status}</Badge>
+                        </td>
+                        <td className="px-4 py-3 text-ink">{formatUptime(stats?.uptime_percentage)}</td>
+                        <td className="px-4 py-3 text-ink">{formatMs(stats?.avg_response_ms)}</td>
+                        <td className="px-4 py-3 text-muted">{intervalLabel(monitor.check_interval)}</td>
+                        <td className="px-4 py-3 text-muted">{relativeTime(stats?.last_check ?? monitor.last_check)}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-1">
+                            {canWrite ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => void runNow(monitor)}
+                                  disabled={busyId === monitor.id || !monitor.is_active}
+                                  title="Check now"
+                                  aria-label={`Check ${monitor.name} now`}
+                                  className="rounded-md p-1.5 text-muted hover:bg-canvas hover:text-accent disabled:opacity-40"
+                                >
+                                  <Play size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void togglePause(monitor)}
+                                  disabled={busyId === monitor.id}
+                                  title={monitor.is_active ? 'Pause' : 'Resume'}
+                                  aria-label={monitor.is_active ? `Pause ${monitor.name}` : `Resume ${monitor.name}`}
+                                  className={cx(
+                                    'rounded-md p-1.5 text-muted hover:bg-canvas hover:text-warning disabled:opacity-40',
+                                  )}
+                                >
+                                  {monitor.is_active ? <Pause size={15} /> : <Play size={15} />}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void remove(monitor)}
+                                  disabled={busyId === monitor.id}
+                                  title="Delete"
+                                  aria-label={`Delete ${monitor.name}`}
+                                  className="rounded-md p-1.5 text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-40"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </>
+                            ) : (
+                              <Link to={`/monitors/${monitor.id}`} className="text-xs font-medium text-accent">
+                                View
+                              </Link>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
-          ) : monitors.length === 0 ? (
-            <div className="bg-white rounded-xl border border-border p-12 text-center">
-              <Monitor size={48} className="text-gray-300 mx-auto mb-4" />
-              <h3 className="text-lg font-semibold text-primary mb-2">
-                {searchQuery ? 'No monitors found' : 'No monitors yet'}
-              </h3>
-              <p className="text-gray-600">
-                {searchQuery ? 'Try a different search term' : 'Add your first monitor to get started'}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {monitors.map((monitor) => (
-                <div
-                  key={monitor.id}
-                  className="bg-white p-6 rounded-xl border border-border shadow-sm hover:shadow-md transition-shadow"
-                >
-                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-3 mb-2">
-                        <h3 className="text-lg font-semibold text-primary truncate">{monitor.name}</h3>
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${monitor.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}
-                        >
-                          {monitor.is_active ? <Power size={12} /> : <PowerOff size={12} />}
-                          {monitor.is_active ? 'Active' : 'Paused'}
-                        </span>
-                      </div>
-                      <p className="text-sm text-gray-600 truncate">{monitor.url}</p>
-                      <div className="flex items-center gap-4 mt-2 text-sm text-gray-500">
-                        <span>{monitor.method}</span>
-                        <span>Every {monitor.check_interval}s</span>
-                        <span>Expected: {monitor.expected_status_code}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button className="p-2 text-gray-400 hover:text-accent transition-colors">
-                        <Edit size={18} />
-                      </button>
-                      <button className="p-2 text-gray-400 hover:text-danger transition-colors">
-                        <Trash2 size={18} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+          </div>
+        )}
+
+        <p className="text-xs text-muted">
+          Checks run in the background on Supabase Cron, not in this browser tab. “Check now” marks the
+          monitor as due; the next worker run picks it up within about a minute.
+        </p>
       </div>
     </DashboardLayout>
   )

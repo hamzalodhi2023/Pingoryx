@@ -29,6 +29,9 @@ logs/
 # Supabase internal
 .supabase/
 
+# Supabase CLI link state (project ref, pooler url)
+supabase/.temp/
+
 # TypeScript temporary files
 *.tsbuildinfo
 .node_modules/.tmp/

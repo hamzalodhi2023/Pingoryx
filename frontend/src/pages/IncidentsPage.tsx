@@ -1,152 +1,180 @@
-import { useState, useEffect } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react'
 import DashboardLayout from '../components/layout/DashboardLayout'
-import { safeSupabaseQuery, isSupabaseConfigured } from '../lib/supabase'
+import { Badge, Button, EmptyState, ErrorBanner, PageHeader, Skeleton, cx } from '../components/ui'
+import { useApp } from '../context/AppContext'
+import { fetchIncidents, fetchMonitors, resolveIncident } from '../lib/api'
+import { formatDateTime, formatDuration, relativeTime, statusTone } from '../lib/format'
+import type { Incident, Monitor } from '../lib/types'
+
+type Filter = 'active' | 'resolved' | 'all'
 
 export default function IncidentsPage() {
-  const [activeIncidents, setActiveIncidents] = useState<{ id: string; title: string; severity: string; status: string; detected_at: string }[]>([])
-  const [resolvedIncidents, setResolvedIncidents] = useState<{ id: string; title: string; severity: string; resolved_at: string | null }[]>([])
-  const [showSetupScreen, setShowSetupScreen] = useState(true)
+  const { client, workspace, canWrite } = useApp()
+  const [incidents, setIncidents] = useState<Incident[]>([])
+  const [monitors, setMonitors] = useState<Monitor[]>([])
+  const [filter, setFilter] = useState<Filter>('active')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    if (!client || !workspace) return
+    setLoading(true)
+    setError(null)
+    try {
+      const [nextIncidents, nextMonitors] = await Promise.all([
+        fetchIncidents(client, workspace.id),
+        fetchMonitors(client, workspace.id),
+      ])
+      setIncidents(nextIncidents)
+      setMonitors(nextMonitors)
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Could not load incidents.')
+    } finally {
+      setLoading(false)
+    }
+  }, [client, workspace])
 
   useEffect(() => {
-    // Check if Supabase is configured
-    if (!isSupabaseConfigured()) {
-      setShowSetupScreen(true)
-      return
+    void load()
+  }, [load])
+
+  const monitorName = (id: string) => monitors.find((monitor) => monitor.id === id)?.name ?? 'Monitor'
+
+  const visible = useMemo(() => {
+    if (filter === 'active') {
+      return incidents.filter((incident) => incident.status === 'open' || incident.status === 'acknowledged')
     }
-
-    const fetchIncidents = async () => {
-      try {
-        // Fetch active incidents
-        const [activeResult, resolvedResult] = await Promise.all([
-          safeSupabaseQuery<( { id: string; title: string; severity: string; status: string; detected_at: string }[] )>(client =>
-            client.from('incidents')
-              .select('id, title, severity, status, detected_at')
-              .in('status', ['open', 'acknowledged'])
-          ),
-          safeSupabaseQuery<( { id: string; title: string; severity: string; status: string; resolved_at: string | null }[] )>(client =>
-            client.from('incidents')
-              .select('id, title, severity, status, resolved_at')
-              .eq('status', 'resolved')
-          ),
-        ])
-
-        setActiveIncidents(activeResult.data ?? [])
-        setResolvedIncidents(resolvedResult.data ?? [])
-      } catch (error) {
-        console.error('Error fetching incidents:', error)
-      } finally {
-      }
+    if (filter === 'resolved') {
+      return incidents.filter((incident) => incident.status === 'resolved' || incident.status === 'closed')
     }
+    return incidents
+  }, [incidents, filter])
 
-    fetchIncidents()
-  }, [isSupabaseConfigured])
-
-  // If Supabase is not configured, show setup screen
-  if (showSetupScreen) {
-    return (
-      <DashboardLayout>
-        <div className="min-h-screen bg-surface flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-xl border border-border p-8 shadow-lg text-center">
-            <div className="w-16 h-16 bg-accent text-white rounded-full flex items-center justify-center text-xl font-bold mx-auto mb-4">
-              ⚙️
-            </div>
-            <h2 className="text-2xl font-bold text-primary mb-4">Supabase Not Configured</h2>
-            <p className="text-gray-600 mb-6">
-              Connect your Supabase project to track API incidents.
-            </p>
-            <p className="text-gray-500 text-sm mb-8">
-              Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables
-              to get started.
-            </p>
-            <button
-              onClick={() => location.reload()}
-              className="w-full bg-accent text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-600 transition-colors"
-            >
-              I'll add these later
-            </button>
-          </div>
-        </div>
-      </DashboardLayout>
-    )
+  const resolve = async (incident: Incident) => {
+    if (!client) return
+    setBusyId(incident.id)
+    try {
+      const updated = await resolveIncident(client, incident.id)
+      setIncidents((previous) => previous.map((item) => (item.id === updated.id ? updated : item)))
+    } catch (resolveError) {
+      setError(resolveError instanceof Error ? resolveError.message : 'Could not resolve the incident.')
+    } finally {
+      setBusyId(null)
+    }
   }
+
+  const duration = (incident: Incident) => {
+    const end = incident.resolved_at ? new Date(incident.resolved_at).getTime() : Date.now()
+    const start = new Date(incident.detected_at).getTime()
+    if (Number.isNaN(start) || Number.isNaN(end)) return '—'
+    return formatDuration(Math.max(0, Math.round((end - start) / 1000)))
+  }
+
+  const activeCount = incidents.filter(
+    (incident) => incident.status === 'open' || incident.status === 'acknowledged',
+  ).length
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h2 className="text-2xl font-bold text-primary">Incidents</h2>
-            <p className="text-gray-600">Track and manage API incidents</p>
+        <PageHeader
+          title="Incidents"
+          description={`${activeCount} active · opened automatically after consecutive failed checks`}
+          actions={
+            <Button variant="secondary" onClick={() => void load()} loading={loading}>
+              <RefreshCw size={15} /> Refresh
+            </Button>
+          }
+        />
+
+        {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
+
+        <div className="flex gap-1 rounded-lg border border-edge bg-panel p-1 sm:w-fit">
+          {(['active', 'resolved', 'all'] as Filter[]).map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setFilter(value)}
+              aria-pressed={filter === value}
+              className={cx(
+                'flex-1 rounded-md px-3 py-1.5 text-sm font-medium capitalize transition-colors sm:flex-none',
+                filter === value ? 'bg-accent text-white' : 'text-muted hover:bg-canvas hover:text-ink',
+              )}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="space-y-3">
+            {[0, 1, 2].map((key) => (
+              <Skeleton key={key} className="h-24 w-full" />
+            ))}
           </div>
-        </div>
-
-        {/* Active Incidents */}
-        <div>
-          <h3 className="text-lg font-medium text-primary mb-4">Active Incidents</h3>
-
-          {activeIncidents.length === 0 ? (
-            <div className="bg-white rounded-xl border border-border p-12 text-center">
-              <AlertTriangle size={48} className="text-gray-300 mx-auto mb-4" />
-              <h3 className="text-lg font-semibold text-primary mb-2">No active incidents</h3>
-              <p className="text-gray-600">
-                Incidents will appear here when the monitoring worker detects API failures.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {activeIncidents.map((incident) => (
-                <div
-                  key={incident.id}
-                  className="bg-white p-6 rounded-xl border border-border shadow-sm"
-                >
-                  <div className="flex items-center gap-3 mb-3">
-                    <AlertTriangle
-                      size={20}
-                      className={`w-5 h-5 text-${incident.severity === 'critical' ? 'danger' : incident.severity === 'high' ? 'text-red-600' : incident.severity === 'medium' ? 'text-amber-600' : 'text-green-600'}`}
-                    />
-                    <div>
-                      <h4 className="font-medium text-primary">{incident.title}</h4>
-                      <p className="text-sm text-gray-500">{incident.detected_at}</p>
+        ) : visible.length === 0 ? (
+          <EmptyState
+            icon={<CheckCircle2 size={20} />}
+            title={filter === 'resolved' ? 'No resolved incidents' : 'No incidents'}
+            description="Pingoryx opens an incident after two consecutive failed checks and resolves it after two consecutive successes."
+          />
+        ) : (
+          <ul className="space-y-3">
+            {visible.map((incident) => (
+              <li key={incident.id} className="rounded-xl border border-edge bg-panel p-4 shadow-sm sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AlertTriangle
+                        size={16}
+                        className={
+                          incident.status === 'resolved' ? 'text-success' : 'text-danger'
+                        }
+                      />
+                      <h2 className="text-sm font-semibold text-ink">{incident.title}</h2>
+                      <Badge tone={incident.status === 'resolved' ? 'success' : statusTone(incident.severity === 'critical' ? 'down' : 'paused')}>
+                        {incident.severity}
+                      </Badge>
+                      <Badge tone={incident.status === 'resolved' ? 'success' : 'danger'}>
+                        {incident.status}
+                      </Badge>
                     </div>
+
+                    <p className="mt-1 text-sm text-muted">
+                      <Link to={`/monitors/${incident.monitor_id}`} className="font-medium text-accent hover:underline">
+                        {monitorName(incident.monitor_id)}
+                      </Link>{' '}
+                      · detected {relativeTime(incident.detected_at)} · duration {duration(incident)}
+                    </p>
+
+                    {incident.description ? (
+                      <p className="mt-2 whitespace-pre-line text-sm text-muted">{incident.description}</p>
+                    ) : null}
+
+                    <p className="mt-2 text-xs text-faint">
+                      Opened {formatDateTime(incident.detected_at)}
+                      {incident.resolved_at ? ` · resolved ${formatDateTime(incident.resolved_at)}` : ''}
+                    </p>
                   </div>
-                  <p className="text-sm text-gray-500">{incident.severity} severity</p>
+
+                  {canWrite && incident.status !== 'resolved' ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void resolve(incident)}
+                      loading={busyId === incident.id}
+                    >
+                      Resolve
+                    </Button>
+                  ) : null}
                 </div>
-              ))}
-            </div>
-          )}
-
-          {/* Resolved Incidents Section */}
-        </div>
-
-        <div className="mt-8">
-          <h3 className="text-lg font-medium text-primary mb-4">Resolved Incidents</h3>
-
-          {resolvedIncidents.length === 0 ? (
-            <div className="bg-white rounded-xl border border-border p-6">
-              <p className="text-gray-600 text-sm">
-                No resolved incidents data available yet.
-              </p>
-              <p className="text-sm text-gray-500 mt-2">
-                Incidents are automatically persisted to Supabase when the monitoring
-                worker is implemented.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {resolvedIncidents.map((incident) => (
-                <div
-                  key={incident.id}
-                  className="bg-white rounded-xl border border-border p-6"
-                >
-                  <h4 className="font-medium text-primary">{incident.title}</h4>
-                  <p className="text-sm text-gray-500">{incident.resolved_at ? `Resolved: ${incident.resolved_at}` : 'No resolution time'}</p>
-                  <p className="text-xs text-gray-500">{incident.severity} severity</p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </DashboardLayout>
   )

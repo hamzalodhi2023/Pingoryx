@@ -1,172 +1,291 @@
-import { useEffect, useState } from 'react'
-
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import { BarChart3, RefreshCw } from 'lucide-react'
 import DashboardLayout from '../components/layout/DashboardLayout'
-import { isSupabaseConfigured, safeSupabaseQuery } from '../lib/supabase'
-import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { BarChart3, TrendingUp, Clock, Activity } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  Select,
+  Skeleton,
+  StatCard,
+  cx,
+} from '../components/ui'
+import { useApp } from '../context/AppContext'
+import { fetchAnalytics, fetchMonitors } from '../lib/api'
+import { formatDuration, formatMs, formatShortDate, formatUptime, statusTone } from '../lib/format'
+import type { Monitor, WorkspaceAnalytics } from '../lib/types'
+
+type RangeKey = '24h' | '7d' | '30d'
+
+const ranges: Record<RangeKey, { label: string; hours: number }> = {
+  '24h': { label: 'Last 24 hours', hours: 24 },
+  '7d': { label: 'Last 7 days', hours: 24 * 7 },
+  '30d': { label: 'Last 30 days', hours: 24 * 30 },
+}
+
+const tooltipStyle = {
+  background: 'var(--panel)',
+  border: '1px solid var(--edge)',
+  borderRadius: 8,
+  color: 'var(--ink)',
+  fontSize: 12,
+}
 
 export default function AnalyticsPage() {
-
+  const { client, workspace, canWrite } = useApp()
+  const [range, setRange] = useState<RangeKey>('24h')
+  const [monitorFilter, setMonitorFilter] = useState<string>('all')
+  const [analytics, setAnalytics] = useState<WorkspaceAnalytics | null>(null)
+  const [monitors, setMonitors] = useState<Monitor[]>([])
   const [loading, setLoading] = useState(true)
-  const [hasData, setHasData] = useState(false)
-  const [showSetupScreen, setShowSetupScreen] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    if (!client || !workspace) return
+    setLoading(true)
+    setError(null)
+    try {
+      const to = new Date()
+      const from = new Date(to.getTime() - ranges[range].hours * 60 * 60 * 1000)
+      const [nextAnalytics, nextMonitors] = await Promise.all([
+        fetchAnalytics(client, workspace.id, from, to, monitorFilter === 'all' ? undefined : monitorFilter),
+        fetchMonitors(client, workspace.id),
+      ])
+      setAnalytics(nextAnalytics)
+      setMonitors(nextMonitors)
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Could not load analytics.')
+    } finally {
+      setLoading(false)
+    }
+  }, [client, workspace, range, monitorFilter])
 
   useEffect(() => {
-    // Check if Supabase is configured
-    if (!isSupabaseConfigured()) {
-      setShowSetupScreen(true)
-      setLoading(false)
-      return
-    }
+    void load()
+  }, [load])
 
-    const checkData = async () => {
-      try {
-        // Use safe query function
-        const { data } = await safeSupabaseQuery<( { count: number } )>(client =>
-          client.from('monitor_check_history')
-            .select('*', { count: 'exact', head: true })
-        )
+  const totals = analytics?.totals
 
-        setHasData((data?.count || 0) > 0)
-      } catch (error) {
-        console.error('Error checking analytics data:', error)
-      } finally {
-        setLoading(false)
-      }
-    }
+  const responseSeries = useMemo(
+    () =>
+      (analytics?.series ?? []).map((bucket) => ({
+        label:
+          analytics?.bucket === 'hour'
+            ? new Date(bucket.bucket).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : formatShortDate(bucket.bucket),
+        response: bucket.avg_response_ms,
+        checks: bucket.checks,
+        successful: bucket.successful,
+      })),
+    [analytics],
+  )
 
-    checkData()
-  }, [isSupabaseConfigured])
-
-  // If Supabase is not configured, show setup screen
-  if (showSetupScreen) {
-    return (
-      <DashboardLayout>
-        <div className="min-h-screen bg-surface flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-xl border border-border p-8 shadow-lg text-center">
-            <div className="w-16 h-16 bg-accent text-white rounded-full flex items-center justify-center text-xl font-bold mx-auto mb-4">
-              ⚙️
-            </div>
-            <h2 className="text-2xl font-bold text-primary mb-4">Supabase Not Configured</h2>
-            <p className="text-gray-600 mb-6">
-              Connect your Supabase project to enable analytics.
-            </p>
-            <p className="text-gray-500 text-sm mb-8">
-              Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables
-              to get started.
-            </p>
-            <button
-              onClick={() => location.reload()}
-              className="w-full bg-accent text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-600 transition-colors"
-            >
-              I'll add these later
-            </button>
-          </div>
-        </div>
-      </DashboardLayout>
-    )
-  }
-
-  // Sample data for demonstration (will be replaced with real data when monitoring is active)
-  const sampleResponseTimeData = [
-    { time: '00:00', responseTime: 120 },
-    { time: '04:00', responseTime: 95 },
-    { time: '08:00', responseTime: 180 },
-    { time: '12:00', responseTime: 220 },
-    { time: '16:00', responseTime: 150 },
-    { time: '20:00', responseTime: 110 },
-  ]
-
-  const sampleUptimeData = [
-    { date: 'Mon', uptime: 99.9 },
-    { date: 'Tue', uptime: 100 },
-    { date: 'Wed', uptime: 99.8 },
-    { date: 'Thu', uptime: 99.9 },
-    { date: 'Fri', uptime: 100 },
-    { date: 'Sat', uptime: 99.7 },
-    { date: 'Sun', uptime: 100 },
-  ]
+  const uptimeSeries = useMemo(
+    () =>
+      (analytics?.monitors ?? []).map((monitor) => ({
+        name: monitor.name.length > 16 ? `${monitor.name.slice(0, 15)}…` : monitor.name,
+        uptime: monitor.uptime_percentage,
+      })),
+    [analytics],
+  )
 
   return (
     <DashboardLayout>
       <div className="space-y-6">
-        <div>
-          <h2 className="text-2xl font-bold text-primary">Analytics</h2>
-          <p className="text-gray-600">Monitor performance and uptime trends</p>
+        <PageHeader
+          title="Analytics"
+          description="Uptime is successful checks ÷ total checks in the selected window. Monitors without checks report “No data”."
+          actions={
+            <Button variant="secondary" onClick={() => void load()} loading={loading}>
+              <RefreshCw size={15} /> Refresh
+            </Button>
+          }
+        />
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <Select
+            aria-label="Date range"
+            value={range}
+            onChange={(event) => setRange(event.target.value as RangeKey)}
+            className="sm:w-52"
+          >
+            {Object.entries(ranges).map(([key, value]) => (
+              <option key={key} value={key}>
+                {value.label}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            aria-label="Monitor"
+            value={monitorFilter}
+            onChange={(event) => setMonitorFilter(event.target.value)}
+            className="sm:w-64"
+          >
+            <option value="all">All monitors</option>
+            {monitors.map((monitor) => (
+              <option key={monitor.id} value={monitor.id}>
+                {monitor.name}
+              </option>
+            ))}
+          </Select>
+
+          {!canWrite ? <Badge tone="muted">Read-only</Badge> : null}
         </div>
+
+        {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
 
         {loading ? (
           <div className="space-y-4">
-            {[1, 2].map((i) => (
-              <div key={i} className="bg-white p-6 rounded-xl border border-border animate-pulse">
-                <div className="h-4 bg-gray-200 rounded w-32 mb-4" />
-                <div className="h-64 bg-gray-200 rounded" />
-              </div>
-            ))}
-          </div>
-        ) : !hasData ? (
-          <div className="bg-white rounded-xl border border-border p-12 text-center">
-            <BarChart3 size={48} className="text-gray-300 mx-auto mb-4" />
-            <h3 className="text-lg font-semibold text-primary mb-2">No analytics data yet</h3>
-            <p className="text-gray-600 mb-4">
-              Analytics will appear here once your monitors start collecting data.
-            </p>
-            <p className="text-sm text-gray-500">
-              The monitoring worker is not yet implemented. Check back after Phase 3.
-            </p>
-          </div>
-        ) : (
-          <>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Response Time Chart */}
-              <div className="bg-white p-6 rounded-xl border border-border shadow-sm">
-                <h3 className="text-lg font-semibold text-primary mb-4">Response Time (ms)</h3>
-                <ResponsiveContainer width="100%" height={300}>
-                  <LineChart data={sampleResponseTimeData}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="time" />
-                    <YAxis />
-                    <Tooltip />
-                    <Line type="monotone" dataKey="responseTime" stroke="#3b82f6" strokeWidth={2} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-
-              {/* Uptime Chart */}
-              <div className="bg-white p-6 rounded-xl border border-border shadow-sm">
-                <h3 className="text-lg font-semibold text-primary mb-4">Uptime (%)</h3>
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={sampleUptimeData}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="date" />
-                    <YAxis domain={[99, 100]} />
-                    <Tooltip />
-                    <Bar dataKey="uptime" fill="#22c55e" />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            {/* Stats Summary */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { label: 'Avg Response Time', value: '145ms', icon: Clock },
-                { label: 'Uptime', value: '99.9%', icon: TrendingUp },
-                { label: 'Total Checks', value: '1,234', icon: Activity },
-                { label: 'Avg Latency', value: '120ms', icon: BarChart3 },
-              ].map((stat) => (
-                <div key={stat.label} className="bg-white p-6 rounded-xl border border-border shadow-sm">
-                  <div className="flex items-center gap-3">
-                    <stat.icon size={20} className="text-accent" />
-                    <div>
-                      <p className="text-sm text-gray-600">{stat.label}</p>
-                      <p className="text-xl font-bold text-primary">{stat.value}</p>
-                    </div>
-                  </div>
-                </div>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              {[0, 1, 2, 3].map((key) => (
+                <Skeleton key={key} className="h-28" />
               ))}
             </div>
+            <Skeleton className="h-72 w-full" />
+          </div>
+        ) : (totals?.total_monitors ?? 0) === 0 ? (
+          <EmptyState
+            icon={<BarChart3 size={20} />}
+            title="No monitors to analyse"
+            description="Create a monitor first; analytics are calculated from recorded checks."
+          />
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <StatCard
+                label="Uptime"
+                value={formatUptime(totals?.uptime_percentage)}
+                hint={`${totals?.successful_checks ?? 0}/${totals?.total_checks ?? 0} checks`}
+                tone="success"
+              />
+              <StatCard label="Avg response" value={formatMs(totals?.avg_response_ms)} />
+              <StatCard
+                label="Min / max"
+                value={`${formatMs(totals?.min_response_ms)} / ${formatMs(totals?.max_response_ms)}`}
+              />
+              <StatCard
+                label="Failure rate"
+                value={
+                  totals?.failure_rate === null || totals?.failure_rate === undefined
+                    ? 'No data'
+                    : `${totals.failure_rate.toFixed(2)}%`
+                }
+                hint={`${totals?.total_incidents ?? 0} incidents · ${totals?.active_incidents ?? 0} active`}
+                tone="danger"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <Card title="Response time trend" description={`Average latency per ${analytics?.bucket ?? 'hour'}`}>
+                {responseSeries.length === 0 ? (
+                  <p className="py-12 text-center text-sm text-muted">No checks in this window.</p>
+                ) : (
+                  <ResponsiveContainer width="100%" height={280}>
+                    <LineChart data={responseSeries}>
+                      <CartesianGrid stroke="var(--edge)" strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="label" stroke="var(--ink-faint)" tickLine={false} minTickGap={24} />
+                      <YAxis stroke="var(--ink-faint)" tickLine={false} width={48} unit="ms" />
+                      <Tooltip contentStyle={tooltipStyle} />
+                      <Line
+                        type="monotone"
+                        dataKey="response"
+                        name="Avg response (ms)"
+                        stroke="var(--chart-1)"
+                        strokeWidth={2}
+                        dot={false}
+                        connectNulls
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                )}
+              </Card>
+
+              <Card title="Uptime per monitor" description="Healthiest to least healthy">
+                {uptimeSeries.length === 0 ? (
+                  <p className="py-12 text-center text-sm text-muted">No monitors in this window.</p>
+                ) : (
+                  <ResponsiveContainer width="100%" height={280}>
+                    <BarChart data={uptimeSeries} layout="vertical" margin={{ left: 8, right: 24 }}>
+                      <CartesianGrid stroke="var(--edge)" strokeDasharray="3 3" horizontal={false} />
+                      <XAxis type="number" domain={[0, 100]} unit="%" stroke="var(--ink-faint)" />
+                      <YAxis type="category" dataKey="name" width={110} stroke="var(--ink-faint)" />
+                      <Tooltip contentStyle={tooltipStyle} />
+                      <Bar dataKey="uptime" name="Uptime %" fill="var(--chart-2)" radius={[0, 4, 4, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
+              </Card>
+            </div>
+
+            <Card title="Per-monitor breakdown" description="Historical totals for the selected window">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-sm">
+                  <thead className="text-left text-xs uppercase tracking-wide text-muted">
+                    <tr>
+                      <th className="pb-2 font-medium">Monitor</th>
+                      <th className="pb-2 font-medium">Status</th>
+                      <th className="pb-2 font-medium">Uptime</th>
+                      <th className="pb-2 font-medium">Avg</th>
+                      <th className="pb-2 font-medium">Min</th>
+                      <th className="pb-2 font-medium">Max</th>
+                      <th className="pb-2 font-medium">Checks</th>
+                      <th className="pb-2 font-medium">Interval</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(analytics?.monitors ?? []).map((monitor) => (
+                      <tr key={monitor.id} className="border-t border-edge">
+                        <td className="py-2 font-medium text-ink">{monitor.name}</td>
+                        <td className="py-2">
+                          <Badge
+                            tone={
+                              !monitor.is_active
+                                ? 'warning'
+                                : monitor.last_status
+                                  ? statusTone(monitor.last_status)
+                                  : 'muted'
+                            }
+                          >
+                            {!monitor.is_active ? 'paused' : monitor.last_status ?? 'unknown'}
+                          </Badge>
+                        </td>
+                        <td className={cx('py-2', monitor.uptime_percentage === null ? 'text-muted' : 'text-ink')}>
+                          {formatUptime(monitor.uptime_percentage)}
+                        </td>
+                        <td className="py-2 text-ink">{formatMs(monitor.avg_response_ms)}</td>
+                        <td className="py-2 text-muted">{formatMs(monitor.min_response_ms)}</td>
+                        <td className="py-2 text-muted">{formatMs(monitor.max_response_ms)}</td>
+                        <td className="py-2 text-muted">{monitor.checks}</td>
+                        <td className="py-2 text-muted">{monitor.check_interval}s</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+
+            <p className="text-xs text-muted">
+              Incident frequency: {totals?.total_incidents ?? 0} opened in this window
+              {totals?.avg_resolution_seconds
+                ? `, average time to recovery ${formatDuration(totals.avg_resolution_seconds)}.`
+                : '.'}{' '}
+              History retention is 30 days (configurable with the worker's prune job).
+            </p>
           </>
         )}
       </div>

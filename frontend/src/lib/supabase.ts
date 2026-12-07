@@ -1,102 +1,65 @@
 /**
- * Supabase client for Pingoryx frontend.
- * 
- * Initialization is safe even when environment variables are missing.
- * When credentials are not configured, the client is created in a "disabled" state
- * where database operations will fail gracefully with a clear error message
- * rather than crashing the application.
- * 
- * Required environment variables (set via Vite):
- * - VITE_SUPABASE_URL: Your Supabase project URL
- * - VITE_SUPABASE_ANON_KEY: Your Supabase anonymous key
- * 
- * These are injected by Vite at build time. Never commit actual keys to the repository.
+ * Supabase client for the Pingoryx frontend.
+ *
+ * Authentication: Clerk is a first-class Supabase third-party auth provider, so every
+ * request carries the Clerk session token as a Bearer token. Supabase verifies it and
+ * exposes the Clerk user id as `auth.jwt() ->> 'sub'`, which is what every RLS policy
+ * compares against. The anon key alone has no table access.
+ *
+ * The service role key is never used here and must never be added to a VITE_ variable.
  */
 
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-// Read environment variables at module level (Vite injects import.meta.env)
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
+const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
 
-// Track whether Supabase is configured
-let supabaseClient: SupabaseClient | null = null;
-let isSupabaseReady = false;
+export const isSupabaseConfigured = (): boolean => Boolean(supabaseUrl && supabaseAnonKey);
 
-// Create client only if both credentials are provided
-if (supabaseUrl && supabaseAnonKey) {
-  supabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  });
-  isSupabaseReady = true;
-} else {
-  // Client not created - database operations will use the disabled client
-  isSupabaseReady = false;
+/** Human readable explanation of what is missing, or null when configured. */
+export const supabaseConfigIssue = (): string | null => {
+  if (supabaseUrl && supabaseAnonKey) return null;
+  const missing = [
+    !supabaseUrl ? 'VITE_SUPABASE_URL' : null,
+    !supabaseAnonKey ? 'VITE_SUPABASE_ANON_KEY' : null,
+  ].filter(Boolean);
+  return `Missing ${missing.join(' and ')}. Add them to frontend/.env.local and restart the dev server.`;
+};
+
+export const envStatus = {
+  supabaseUrl: Boolean(supabaseUrl),
+  supabaseAnonKey: Boolean(supabaseAnonKey),
+  configured: isSupabaseConfigured(),
+};
+
+let anonClient: SupabaseClient | null = null;
+
+/** Session-less client. Only the public status page RPC works with it. */
+export function getAnonClient(): SupabaseClient | null {
+  if (!supabaseUrl || !supabaseAnonKey) return null;
+  if (!anonClient) {
+    anonClient = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return anonClient;
 }
 
 /**
- * Get the Supabase client instance.
- * Returns a disabled client if credentials are not configured.
- * Callers should check isSupabaseConfigured() before attempting database operations.
+ * Build a client that authenticates every request with a fresh Clerk session token.
+ * `getToken` is called per request, so an expired token is never reused.
  */
-export const getSupabaseClient = (): SupabaseClient | null => {
-  return supabaseClient;
-};
+export function createAuthedClient(getToken: () => Promise<string | null>): SupabaseClient | null {
+  if (!supabaseUrl || !supabaseAnonKey) return null;
 
-/**
- * Check if Supabase has been properly configured with valid credentials.
- * 
- * @returns true if Supabase URL and anon key are both set and client is ready
- */
-export const isSupabaseConfigured = (): boolean => {
-  return isSupabaseReady && !!supabaseClient;
-};
-
-/**
- * Check if Supabase is missing credentials.
- * 
- * @returns true if VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY are not set
- */
-export const isSupabaseMissingCreds = (): boolean => {
-  return !supabaseUrl || !supabaseAnonKey;
-};
-
-/**
- * Safe database query that handles missing credentials gracefully.
- * Returns an error object instead of throwing when Supabase is not configured.
- * 
- * @param fn Async function that uses the supabase client
- * @returns Result with data/error, where error indicates missing credentials
- */
-export const safeSupabaseQuery = async <T>(
-  fn: (client: SupabaseClient) => PromiseLike<any>
-): Promise<{ data: T | null; error: string | null }> => {
-  if (!isSupabaseConfigured()) {
-    return { data: null, error: 'Supabase not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables.' };
-  }
-  
-  try {
-    const result = await fn(supabaseClient!);
-    return { data: result.data, error: result.error?.message ?? null };
-  } catch (err: any) {
-    return { data: null, error: err.message ?? 'Unknown error during Supabase operation' };
-  }
-};
-
-/**
- * Export the supabase client as a named export for direct use,
- * but provide the safe alternatives above as preferred.
- */
-export const supabase = supabaseClient !== null ? supabaseClient : null;
-
-/**
- * Environment variable status for display to users
- */
-export const envStatus = {
-  supabaseUrl: !!supabaseUrl,
-  supabaseAnonKey: !!supabaseAnonKey,
-  configured: isSupabaseConfigured(),
-};
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    accessToken: async () => {
+      try {
+        return await getToken();
+      } catch {
+        return null;
+      }
+    },
+  });
+}
