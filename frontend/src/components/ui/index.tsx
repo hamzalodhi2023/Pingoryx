@@ -118,10 +118,10 @@ export function Toggle({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4">
+    <div className="flex flex-col sm:flex-row items-center gap-4 sm:justify-between sm:gap-2">
       <div>
-        <p className="text-sm font-medium text-ink">{label}</p>
-        {description ? <p className="text-sm text-muted">{description}</p> : null}
+        <p className="text-sm font-medium text-ink truncate">{label}</p>
+        {description ? <p className="text-sm text-muted truncate">{description}</p> : null}
       </div>
       <button
         type="button"
@@ -131,7 +131,7 @@ export function Toggle({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
-          'relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
+          'relative self-center mt-0 shrink-0 h-6 w-11 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
           checked ? 'bg-accent' : 'bg-edge-strong',
           disabled && 'opacity-50',
         )}
