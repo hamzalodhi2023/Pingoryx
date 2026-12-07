@@ -101,7 +101,7 @@ export default function IncidentsPage() {
               aria-pressed={filter === value}
               className={cx(
                 'flex-1 rounded-md px-3 py-1.5 text-sm font-medium capitalize transition-colors sm:flex-none',
-                filter === value ? 'bg-accent text-white' : 'text-muted hover:bg-canvas hover:text-ink',
+                filter === value ? 'bg-accent text-on-accent' : 'text-muted hover:bg-canvas hover:text-ink',
               )}
             >
               {value}

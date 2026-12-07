@@ -24,6 +24,11 @@
   --chart-1: #2563eb;
   --chart-2: #15803d;
   --chart-3: #b45309;
+  /* The sidebar is dark in both themes, so its text needs its own tokens. */
+  --sidebar-ink: #ffffff;
+  --sidebar-muted: #94a3b8;
+  /* Text on accent/danger fills must stay light in both themes. */
+  --on-accent: #ffffff;
 }
 
 .dark {
@@ -44,6 +49,9 @@
   --chart-1: #6aa2ff;
   --chart-2: #4ade80;
   --chart-3: #fbbf24;
+  --sidebar-ink: #ffffff;
+  --sidebar-muted: #94a3b8;
+  --on-accent: #ffffff;
 }
 
 @theme inline {
@@ -65,6 +73,9 @@
   /* Sidebar keeps its own dark surface in both themes. */
   --color-primary: var(--sidebar);
   --color-primary-light: var(--sidebar-hover);
+  --color-sidebar-ink: var(--sidebar-ink);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-on-accent: var(--on-accent);
 
   /* Neutral utilities used by older markup follow the theme instead of hard-coding. */
   --color-white: var(--panel);

@@ -34,14 +34,33 @@ function safeEquals(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function isAuthorized(req: Request): boolean {
-  const cronSecret = Deno.env.get('CRON_SECRET') ?? '';
+async function isAuthorized(req: Request): Promise<boolean> {
   const provided = req.headers.get('x-cron-secret') ?? '';
+  const cronSecret = Deno.env.get('CRON_SECRET') ?? '';
   if (cronSecret.length >= 16 && provided.length > 0 && safeEquals(provided, cronSecret)) {
     return true;
   }
+
   const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
-  return token.length > 0 && serviceRoleSecret.length > 0 && safeEquals(token, serviceRoleSecret);
+  if (token.length > 0 && serviceRoleSecret.length > 0 && safeEquals(token, serviceRoleSecret)) {
+    return true;
+  }
+
+  // The scheduled job uses the secret generated inside Postgres (see migration 022),
+  // which keeps the credential out of the repository and out of project env files.
+  if (provided.length >= 16) {
+    const { data } = await supabase
+      .from('internal_settings')
+      .select('value')
+      .eq('key', 'cron_secret')
+      .maybeSingle();
+    const stored = typeof data?.value === 'string' ? (data.value as string) : '';
+    if (stored.length >= 16 && safeEquals(provided, stored)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /** Build the outgoing headers from the stored (never client-visible) configuration. */
@@ -549,7 +568,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') {
     return json({ error: 'Method not allowed' }, 405);
   }
-  if (!isAuthorized(req)) {
+  if (!(await isAuthorized(req))) {
     return json({ error: 'Unauthorized' }, 401);
   }
 

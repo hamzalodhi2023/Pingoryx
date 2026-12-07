@@ -46,7 +46,7 @@ function WorkspaceSwitcher() {
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className="flex w-full items-center gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left hover:bg-white/10"
+        className="flex w-full items-center gap-3 rounded-lg border border-sidebar-ink/10 bg-sidebar-ink/5 px-3 py-2 text-left hover:bg-sidebar-ink/10"
       >
         {workspace.logo_url ? (
           <img src={workspace.logo_url} alt="" className="h-8 w-8 shrink-0 rounded-md object-cover" />
@@ -56,12 +56,12 @@ function WorkspaceSwitcher() {
           </span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-white">{workspace.name}</span>
-          <span className="block text-xs text-gray-400">
+          <span className="block truncate text-sm font-medium text-sidebar-ink">{workspace.name}</span>
+          <span className="block text-xs text-sidebar-muted">
             {workspace.kind === 'personal' ? 'Personal workspace' : 'Organization'}
           </span>
         </span>
-        <ChevronsUpDown size={14} className="shrink-0 text-gray-400" aria-hidden />
+        <ChevronsUpDown size={14} className="shrink-0 text-sidebar-muted" aria-hidden />
       </button>
 
       {open ? (
@@ -120,12 +120,15 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     <div className="flex min-h-screen bg-canvas">
       <aside
         className={cx(
-          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-primary text-white transition-transform duration-200 lg:static lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-primary text-sidebar-ink transition-transform duration-200 lg:static lg:translate-x-0',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-white/10 px-5">
-          <Link to="/dashboard" className="text-lg font-semibold tracking-tight">
+        <div className="flex h-16 items-center justify-between border-b border-sidebar-ink/10 px-5">
+          <Link to="/dashboard" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-accent text-sm font-bold text-on-accent">
+              P
+            </span>
             Pingoryx
           </Link>
           <button className="lg:hidden" onClick={() => setSidebarOpen(false)} aria-label="Close menu">
@@ -149,7 +152,9 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
                 aria-current={isActive ? 'page' : undefined}
                 className={cx(
                   'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors',
-                  isActive ? 'bg-accent text-white' : 'text-gray-300 hover:bg-primary-light hover:text-white',
+                  isActive
+                    ? 'bg-accent text-on-accent shadow-sm'
+                    : 'text-sidebar-muted hover:bg-primary-light hover:text-sidebar-ink',
                 )}
               >
                 <Icon size={17} aria-hidden />
@@ -159,12 +164,12 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           })}
         </nav>
 
-        <div className="border-t border-white/10 p-3">
+        <div className="border-t border-sidebar-ink/10 p-3">
           <div className="flex items-center gap-3">
             <UserButton />
             <div className="min-w-0">
-              <p className="truncate text-sm text-white">{profile?.full_name || 'Your account'}</p>
-              <p className="truncate text-xs text-gray-400">{profile?.email || 'Manage profile'}</p>
+              <p className="truncate text-sm text-sidebar-ink">{profile?.full_name || 'Your account'}</p>
+              <p className="truncate text-xs text-sidebar-muted">{profile?.email || 'Manage profile'}</p>
             </div>
           </div>
         </div>

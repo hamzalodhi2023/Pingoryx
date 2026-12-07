@@ -125,7 +125,7 @@ export default function LandingPage() {
               { step: '3', title: 'Watch incidents', body: 'The worker checks in the background, opens incidents and notifies you when things recover.' },
             ].map((item) => (
               <li key={item.step} className="rounded-xl border border-edge bg-panel p-5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-sm font-semibold text-white">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-sm font-semibold text-on-accent">
                   {item.step}
                 </span>
                 <h3 className="mt-3 text-sm font-semibold text-ink">{item.title}</h3>

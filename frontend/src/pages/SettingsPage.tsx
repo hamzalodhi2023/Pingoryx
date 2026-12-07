@@ -298,7 +298,7 @@ export default function SettingsPage() {
                 aria-pressed={tab === item.id}
                 className={cx(
                   'flex shrink-0 items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-                  tab === item.id ? 'bg-accent text-white' : 'text-muted hover:bg-canvas hover:text-ink',
+                  tab === item.id ? 'bg-accent text-on-accent' : 'text-muted hover:bg-canvas hover:text-ink',
                 )}
               >
                 <Icon size={15} /> {item.label}

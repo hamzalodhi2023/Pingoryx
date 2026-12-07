@@ -377,7 +377,8 @@ export default function MonitorForm({
         </p>
       ) : null}
 
-      <div className="flex gap-2">
+      {/* Stays reachable at the bottom of a scrollable dialog on every viewport height. */}
+      <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-edge bg-panel px-5 pb-1 pt-3">
         <Button type="submit" loading={submitting}>
           {submitLabel}
         </Button>

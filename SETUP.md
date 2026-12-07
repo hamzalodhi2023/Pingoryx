@@ -66,17 +66,18 @@ The authoritative schema is `migrations/20240101_015…021`. Migrations `001…0
 legacy files kept for history; they are broken (`001` references `organizations` before
 `002` creates it, `014` comments a table that does not exist) and must not be applied.
 
-Migrations `015…021` have been applied to the linked Supabase project
-(`bljyzvuozbewkirxfezp`, table names listed in the final report). To apply future ones:
+Migrations `015…022` are applied to the linked Supabase project (`bljyzvuozbewkirxfezp`).
+The CLI only reads `supabase/migrations` and needs 14-digit versions, so that directory
+holds copies named `20240101000015_…` through `20240101000022_…`. **When adding a
+migration, add it in both places** (`migrations/20240101_023_x.sql` and
+`supabase/migrations/20240101000023_x.sql`) and push:
 
 ```bash
-# The Supabase CLI only reads supabase/migrations and needs 14-digit timestamps,
-# so copy the new file with a padded version before pushing.
-mkdir -p supabase/migrations
-cp migrations/20240101_022_my_change.sql supabase/migrations/20240101000022_my_change.sql
-npx supabase db push --linked --include-all
-rm -rf supabase/migrations        # keep the repository layout canonical
+npx supabase db push --linked --yes
 ```
+
+The copy step is not cosmetic: `db push` refuses to run when remote versions are missing
+locally, and applying the legacy `001…014` files would break the schema.
 
 `supabase link --project-ref <ref>` needs only the CLI login (`supabase login`); `db push`
 uses a short-lived login role, so no database password has to be stored.
@@ -87,28 +88,33 @@ idempotent, so re-running the files is safe.
 
 ## 4. Monitoring worker
 
+Already deployed and scheduled on the linked project:
+
 ```bash
-npx supabase functions deploy monitor-worker --project-ref bljyzvuozbewkirxfezp
-npx supabase secrets set CRON_SECRET=<random-string>
+npx supabase functions deploy monitor-worker \
+  --project-ref bljyzvuozbewkirxfezp --no-verify-jwt
 ```
 
-Schedule it about once a minute. In the SQL editor:
+`--no-verify-jwt` is required because the scheduler does not send a Supabase JWT; the
+worker authenticates every call itself with a shared cron secret.
 
-```sql
-select cron.schedule(
-  'pingoryx-monitor-worker',
-  '* * * * *',
-  $$
-  select net.http_post(
-    url := 'https://bljyzvuozbewkirxfezp.supabase.co/functions/v1/monitor-worker',
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'x-cron-secret', '<CRON_SECRET>'
-    ),
-    body := '{}'::jsonb
-  );
-  $$
-);
+Scheduling lives in migration `022` and needs no manual step. It creates a cron job
+`pingoryx-monitor-worker` that POSTs to
+`/functions/v1/monitor-worker/check-monitors` **every 30 seconds** via `pg_net`. The cron
+secret is generated inside Postgres and stored in `public.internal_settings` (RLS on, no
+policies, service role only), so it never appears in the repository or in project env
+files. The worker compares the `x-cron-secret` header with that row, or with an optional
+`CRON_SECRET` function secret.
+
+Inspect the schedule and its runs from a terminal:
+
+```bash
+npx supabase db query --linked \
+  "select jobname, schedule, active from cron.job;"
+npx supabase db query --linked \
+  "select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;"
+npx supabase db query --linked \
+  "select check_at, status, status_code, response_time_ms from public.monitor_check_history order by check_at desc limit 5;"
 ```
 
 The worker also accepts a `SUPABASE_SERVICE_ROLE_KEY` bearer token (used when invoking it
@@ -128,7 +134,14 @@ npm test         # schema and validation tests
 
 ## 6. Known free-tier limits
 
-- pg_cron runs at most once a minute, so a 30-second interval is a floor, not a promise.
+- The scheduler runs every 30 seconds, which matches the minimum monitor interval. Each
+  run consumes one Edge Function invocation: ~2,880/day, about 86k/month, inside the free
+  plan's invocation quota. A 30-second interval is best-effort: a slow or cold-starting
+  invocation delays the next check, so expect occasional gaps of a few seconds.
+- Each invocation claims at most 25 due monitors and checks them 5 at a time; a larger
+  fleet needs a faster schedule or a smaller batch.
+- Supabase free projects include a small database and storage budget. Check history is
+  pruned by `prune_monitor_history` (30-day retention by default).
 - Free Supabase projects pause after a week of inactivity.
 - Edge functions have a short wall-clock budget; the worker caps per-check timeouts and
   the number of monitors per invocation.

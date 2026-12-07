@@ -16,10 +16,10 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const buttonVariants: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-white hover:bg-accent/90 border border-transparent',
+  primary: 'bg-accent text-on-accent hover:bg-accent/90 border border-transparent',
   secondary: 'bg-panel text-ink border border-edge hover:bg-canvas',
   ghost: 'bg-transparent text-muted hover:bg-canvas hover:text-ink border border-transparent',
-  danger: 'bg-danger text-white hover:bg-danger/90 border border-transparent',
+  danger: 'bg-danger text-on-accent hover:bg-danger/90 border border-transparent',
 };
 
 export function Button({
@@ -348,17 +348,17 @@ export function Modal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 sm:items-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/50 p-3 sm:p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         className={cx(
-          'my-8 w-full rounded-xl border border-edge bg-panel shadow-xl',
+          'flex max-h-[calc(100dvh-1.5rem)] w-full flex-col rounded-xl border border-edge bg-panel shadow-xl sm:max-h-[calc(100dvh-2rem)]',
           wide ? 'max-w-2xl' : 'max-w-lg',
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-edge px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-edge px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-ink">{title}</h2>
             {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
@@ -372,8 +372,10 @@ export function Modal({
             <X size={18} />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
-        {footer ? <div className="flex justify-end gap-2 border-t border-edge px-5 py-3">{footer}</div> : null}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        {footer ? (
+          <div className="flex shrink-0 justify-end gap-2 border-t border-edge px-5 py-3">{footer}</div>
+        ) : null}
       </div>
     </div>
   );
