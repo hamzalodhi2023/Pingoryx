@@ -46,6 +46,17 @@ export function getAnonClient(): SupabaseClient | null {
 }
 
 /**
+ * True when PostgREST rejected the request because it could not verify the JWT
+ * signature, e.g. `PGRST301` "No suitable key or wrong key type". That is a
+ * Supabase-side configuration problem (the Clerk provider is not registered, or is
+ * registered with a different Clerk domain), never an RLS or table problem.
+ */
+export const isAuthVerificationError = (message: string | null | undefined): boolean => {
+  if (!message) return false;
+  return /PGRST301|No suitable key or wrong key type|JWT verification failed|invalid JWT/i.test(message);
+};
+
+/**
  * Build a client that authenticates every request with a fresh Clerk session token.
  * `getToken` is called per request, so an expired token is never reused.
  */

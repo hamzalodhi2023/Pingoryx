@@ -8,9 +8,14 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useAuth, useSession, useUser } from '@clerk/react';
+import { useAuth, useUser } from '@clerk/react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createAuthedClient, isSupabaseConfigured, supabaseConfigIssue } from '../lib/supabase';
+import {
+  createAuthedClient,
+  isAuthVerificationError,
+  isSupabaseConfigured,
+  supabaseConfigIssue,
+} from '../lib/supabase';
 import {
   createWorkspace as createWorkspaceApi,
   fetchMemberships,
@@ -24,6 +29,12 @@ const storageKey = (userId: string) => `pingoryx:workspace:${userId}`;
 function toMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return typeof error === 'string' ? error : 'Something went wrong.';
+}
+
+/** Keep the database error, but add the one thing that actually fixes it. */
+function withAuthHint(message: string): string {
+  if (!isAuthVerificationError(message)) return message;
+  return `${message} — Supabase could not verify the Clerk session token. Register Clerk under Authentication → Sign In / Providers → Third-Party Auth in the Supabase dashboard (domain: <your-instance>.clerk.accounts.dev) and make sure Clerk session tokens carry the "role": "authenticated" claim.`;
 }
 
 export function isSchemaMissing(message: string | null | undefined): boolean {
@@ -55,12 +66,14 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const { isLoaded, isSignedIn, userId } = useAuth();
-  const { session } = useSession();
+  const { isLoaded, isSignedIn, userId, getToken } = useAuth();
   const { user } = useUser();
 
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
+  // `useAuth().getToken()` is the documented source for the Clerk session token. It is
+  // resolved per request, so an expired token is never reused and a token is never
+  // cached from an older session.
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -73,7 +86,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const client = useMemo(() => {
     if (!isLoaded || !isSignedIn) return null;
-    return createAuthedClient(async () => (await sessionRef.current?.getToken()) ?? null);
+    return createAuthedClient(async () => {
+      const token = await getTokenRef.current();
+      // Returning null would silently send the request as an anonymous caller and turn a
+      // session problem into a confusing "permission denied" error.
+      if (!token) throw new Error('Clerk did not return a session token. Reload the page and try again.');
+      return token;
+    });
   }, [isLoaded, isSignedIn]);
 
   const load = useCallback(async () => {
@@ -109,7 +128,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return nextWorkspaces[0]?.id ?? null;
       });
     } catch (loadError) {
-      setError(toMessage(loadError));
+      setError(withAuthHint(toMessage(loadError)));
     } finally {
       setReady(true);
     }
@@ -151,7 +170,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             if (!cancelled) void load();
           }, 1200);
         } else {
-          setError(toMessage(syncError));
+          setError(withAuthHint(toMessage(syncError)));
           setReady(true);
         }
       }

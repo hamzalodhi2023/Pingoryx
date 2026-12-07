@@ -33,16 +33,32 @@ The service role key is provided to edge functions by Supabase itself as
 Supabase verifies Clerk's session token itself; there is no Supabase Auth user table in
 play. Policies read the Clerk user id from `auth.jwt() ->> 'sub'`, which is text.
 
-One-time dashboard step (this cannot be done from the CLI):
+One-time dashboard steps. Both are required; the CLI's `config push` does not cover
+`auth.third_party.clerk` (verified: `supabase config diff` ignores the section), so this
+must be done in the dashboards.
 
-1. Clerk Dashboard → **Configure → Supabase** → activate the integration and copy the
-   Clerk Frontend API URL (issuer), e.g. `https://<slug>.clerk.accounts.dev`.
-2. Supabase Dashboard → **Authentication → Sign In / Providers → Third-party auth** →
-   add **Clerk** and paste that issuer.
-3. Keep Clerk's session token default claims; `sub` is what RLS compares against.
+1. Clerk Dashboard → <https://dashboard.clerk.com/setup/supabase> → **Activate**. This
+   adds the `"role": "authenticated"` claim to session tokens and shows the Clerk
+   domain. Manually: **Sessions → Customize session token** → add `{"role": "authenticated"}`.
+2. Supabase Dashboard → **Authentication → Sign In / Providers → Third-Party Auth** →
+   **Add provider → Clerk** → domain **without** a scheme and **without** a trailing
+   slash, for this project: `sure-elk-3452.clerk.accounts.dev`.
 
-Without step 2, Supabase rejects every request with a JWT error and the app shows the
-configuration problem instead of pretending to be signed in.
+Without step 2 every authenticated request fails with HTTP 401
+`PGRST301 / "No suitable key or wrong key type"`, because PostgREST has no Clerk JWKS to
+verify the token against. The app now recognises that code and lists these two steps.
+
+Verify the pull-from-CLI view of the setting:
+
+```bash
+cd /tmp && mkdir cfgcheck && cd cfgcheck && supabase init --yes
+supabase link --project-ref <ref> && supabase config pull
+sed -n '/\[auth.third_party.clerk\]/,+3p' supabase/config.toml   # enabled = true
+```
+
+`sub` from the Clerk session token is what every RLS policy compares against; the token
+is the default session token (no JWT template), so `auth.jwt() ->> 'sub'` is the Clerk
+user id.
 
 ## 3. Database migrations
 
