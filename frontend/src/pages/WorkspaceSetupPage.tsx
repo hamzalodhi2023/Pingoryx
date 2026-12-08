@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Building2, ImagePlus, User } from 'lucide-react'
+import { ArrowRight, Building2, ImagePlus, User } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { Button, Card, Field, Input, Textarea, cx } from '../components/ui'
 import { fileToDataUrl } from '../lib/files'
@@ -114,7 +114,9 @@ export default function WorkspaceSetupPage() {
               <p className="mt-1 text-sm text-muted">
                 Just you. No organization or invitations required — monitors and incidents stay private to you.
               </p>
-              <span className="mt-4 inline-block text-sm font-medium text-accent">Continue →</span>
+              <span className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-accent">
+                Continue <ArrowRight size={14} aria-hidden />
+              </span>
             </button>
 
             <button
@@ -129,7 +131,9 @@ export default function WorkspaceSetupPage() {
               <p className="mt-1 text-sm text-muted">
                 For teams. Owner, admin, member and viewer roles, invitations, and shared monitors and incidents.
               </p>
-              <span className="mt-4 inline-block text-sm font-medium text-accent">Continue →</span>
+              <span className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-accent">
+                Continue <ArrowRight size={14} aria-hidden />
+              </span>
             </button>
           </div>
         ) : null}

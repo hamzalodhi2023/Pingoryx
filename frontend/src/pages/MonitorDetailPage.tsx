@@ -309,7 +309,12 @@ export default function MonitorDetailPage() {
               <Button variant="secondary" onClick={() => setEditing(true)}>
                 <Settings2 size={15} /> Edit
               </Button>
-              <Button variant="danger" onClick={() => void remove()} disabled={busy}>
+              <Button
+                variant="danger"
+                onClick={() => void remove()}
+                disabled={busy}
+                aria-label="Delete monitor"
+              >
                 <Trash2 size={15} />
               </Button>
             </div>

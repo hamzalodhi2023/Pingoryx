@@ -495,7 +495,12 @@ export default function SettingsPage() {
                             <Badge tone="muted">{member.role}</Badge>
                           )}
                           {isAdmin && member.user_id !== userId ? (
-                            <Button variant="ghost" size="sm" onClick={() => void dropMember(member)}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void dropMember(member)}
+                              aria-label={`Remove ${label} from workspace`}
+                            >
                               <Trash2 size={14} />
                             </Button>
                           ) : null}
@@ -563,7 +568,12 @@ export default function SettingsPage() {
                           <Button variant="secondary" size="sm" onClick={() => void copyInvite(invitation)}>
                             <Copy size={13} /> Link
                           </Button>
-                          <Button variant="ghost" size="sm" onClick={() => void revokeInvite(invitation)}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void revokeInvite(invitation)}
+                            aria-label={`Revoke invitation for ${invitation.email}`}
+                          >
                             <Trash2 size={13} />
                           </Button>
                         </div>

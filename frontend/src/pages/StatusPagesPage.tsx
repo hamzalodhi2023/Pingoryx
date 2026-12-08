@@ -224,7 +224,12 @@ export default function StatusPagesPage() {
                       <Button variant="secondary" size="sm" onClick={() => openEdit(page)}>
                         Configure
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => void remove(page)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void remove(page)}
+                        aria-label={`Delete status page ${page.name}`}
+                      >
                         <Trash2 size={14} />
                       </Button>
                     </>

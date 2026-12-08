@@ -68,7 +68,7 @@ export function statusTone(status: string): 'success' | 'danger' | 'warning' | '
   return 'muted';
 }
 
-export function formatErrorCategory(status: string, errorMessage: string | null): string {
+export function formatErrorCategory(_status: string, errorMessage: string | null): string {
   if (!errorMessage) return 'Other';
   const lowered = errorMessage.toLowerCase();
 

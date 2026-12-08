@@ -15,6 +15,7 @@ import {
   Monitor,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Settings,
   ShieldCheck,
   User,
@@ -129,7 +130,7 @@ function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
                 onClick={() => setOpen(false)}
                 className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-edge px-2 py-2 text-sm text-muted hover:bg-canvas hover:text-ink"
               >
-                + New workspace
+                <Plus size={14} className="shrink-0" aria-hidden /> New workspace
               </Link>
             </li>
           </ul>

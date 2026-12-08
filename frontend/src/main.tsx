@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ClerkProvider } from '@clerk/react'
+import { Settings } from 'lucide-react'
 import App from './App.tsx'
 import './index.css'
 import { ThemeProvider } from './context/ThemeContext'
@@ -13,8 +14,8 @@ function SetupScreen({ title, body, hint }: { title: string; body: string; hint:
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas p-4">
       <div className="w-full max-w-md rounded-xl border border-edge bg-panel p-8 text-center shadow-sm">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-accent/10 text-xl text-accent">
-          ⚙️
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-accent/10 text-accent">
+          <Settings size={22} aria-hidden />
         </div>
         <h1 className="text-lg font-semibold text-ink">{title}</h1>
         <p className="mt-2 text-sm text-muted">{body}</p>

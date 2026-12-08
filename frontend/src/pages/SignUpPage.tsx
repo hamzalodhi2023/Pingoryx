@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth, useSignUp } from '@clerk/react'
 import { Loader2 } from 'lucide-react'
 import { Button, Field, Input } from '../components/ui'
+import { GithubIcon, GoogleIcon } from '../components/BrandIcons'
 import Logo from '../components/Logo'
 import { clerkErrorMessage } from '../lib/files'
 
@@ -132,7 +133,14 @@ export default function SignUpPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas px-4 py-10">
       <div className="w-full max-w-md">
-        <Link to="/" className="mb-6 block text-center text-lg font-semibold text-ink">
+        <Link
+          to="/"
+          className="mb-6 flex items-center justify-center gap-2 text-lg font-semibold text-ink"
+          aria-label="Pingoryx home"
+        >
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent">
+            <Logo variant="icon" size={18} dark={false} />
+          </span>
           Pingoryx
         </Link>
 
@@ -259,12 +267,22 @@ export default function SignUpPage() {
             <span className="h-px flex-1 bg-edge" />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="secondary" onClick={() => void oauth('oauth_google')} type="button" disabled={pending}>
-              <Logo variant="icon" size={20} dark={false} /> Google
+          <div className="grid grid-cols-1 gap-3">
+            <Button
+              variant="secondary"
+              onClick={() => void oauth('oauth_google')}
+              type="button"
+              disabled={pending}
+            >
+              <GoogleIcon size={18} /> Continue with Google
             </Button>
-            <Button variant="secondary" onClick={() => void oauth('oauth_github')} type="button" disabled={pending}>
-              GitHub
+            <Button
+              variant="secondary"
+              onClick={() => void oauth('oauth_github')}
+              type="button"
+              disabled={pending}
+            >
+              <GithubIcon size={18} /> Continue with GitHub
             </Button>
           </div>
 
