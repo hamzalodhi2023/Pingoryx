@@ -14,7 +14,11 @@
  */
 
 import { supabase, serviceRoleSecret } from '../../_shared/supabaseClient.ts';
-import { validateUrlForMonitoring, sanitizeErrorMessage } from '../../_shared/ssrfGuard.ts';
+import {
+  validateUrlForMonitoring,
+  sanitizeErrorMessage,
+  headersForRedirect,
+} from '../../_shared/ssrfGuard.ts';
 import type { ClaimedMonitor, QueuedAlert, ResponseAssertion } from '../../_shared/types.ts';
 
 const MAX_BODY_BYTES = 128 * 1024;
@@ -151,9 +155,9 @@ async function performCheck(monitor: ClaimedMonitor): Promise<CheckOutcome> {
   }
 
   const timeoutMs = Math.min(Math.max(monitor.timeout_seconds || 10, 1), 20) * 1000;
-  const headers = buildHeaders(monitor);
+  let headers = buildHeaders(monitor);
   const method = (monitor.method || 'GET').toUpperCase();
-  const hasBody = monitor.request_body !== null && !['GET', 'HEAD'].includes(method);
+  let hasBody = monitor.request_body !== null && !['GET', 'HEAD'].includes(method);
   if (hasBody && !('content-type' in headers)) {
     headers['content-type'] = 'application/json';
   }
@@ -212,7 +216,13 @@ async function performCheck(monitor: ClaimedMonitor): Promise<CheckOutcome> {
             errorMessage: 'Redirect target rejected by SSRF policy',
           };
         }
-        url = nextValidation.safeUrl ?? next.toString();
+        // Never forward the monitor's credentials or request body to a different
+        // origin: an API that redirects to a third party would otherwise receive the
+        // stored API key/cookie and the POST payload.
+        const nextUrl = nextValidation.safeUrl ?? next.toString();
+        if (new URL(url).origin !== new URL(nextUrl).origin) hasBody = false;
+        headers = headersForRedirect(headers, url, nextUrl);
+        url = nextUrl;
         continue;
       }
 

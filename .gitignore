@@ -16,8 +16,11 @@ frontend/.env.local
 # Supabase credentials (never commit these!)
 supabase/functions/**/.env
 
-# Database dumps
-*.sql
+# Database dumps (never commit these). Schema and RLS live in migrations/*.sql and
+# supabase/migrations/*.sql and MUST stay tracked: they are the security controls.
+*.dump
+*.backup
+dumps/
 
 # Log files
 *.log

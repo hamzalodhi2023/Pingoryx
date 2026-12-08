@@ -1,303 +1,246 @@
-import { describe, it, expect } from 'vitest';
+/**
+ * SSRF guard tests.
+ *
+ * These run against the guard the Edge Function actually deploys
+ * (`supabase/_shared/ssrfGuard.ts`), not a copy. The previous suite imported a
+ * duplicate implementation under `src/lib/`, so the tests passed while the deployed
+ * code diverged; that duplicate has been removed.
+ *
+ * `validateUrlForMonitoring` resolves DNS through `Deno.resolveDns`. The tests shim it
+ * so hostname resolution (including the private-address check) is exercised offline.
+ */
+
+import { describe, it, expect, beforeEach } from 'vitest';
 import {
   isPrivateIP,
   isBlockedHostname,
   isAllowedPort,
-  validateUrlSync,
+  isBlockedPath,
+  headersForRedirect,
+  validateUrlForMonitoring,
   sanitizeErrorMessage,
   redactSensitiveHeaders,
-} from '../lib/ssrf-guard';
+} from '../../supabase/_shared/ssrfGuard.ts';
 
-describe('SSRF Guard - IP Address Validation', () => {
-  describe('Private IPv4 ranges', () => {
-    it('should reject 10.0.0.0/8', () => {
-      expect(isPrivateIP('10.0.0.1')).toBe(true);
-      expect(isPrivateIP('10.255.255.255')).toBe(true);
-    });
+const DNS: Record<string, string[]> = {
+  'example.com': ['93.184.216.34'],
+  'api.example.com': ['93.184.216.34'],
+  // A public-looking hostname that resolves into a private range.
+  'rebind.example': ['10.1.2.3'],
+  'v6public.example': ['2606:2800:220:1:248:1893:25c8:1946'],
+  'v6private.example': ['fd00::1'],
+};
 
-    it('should reject 172.16.0.0/12', () => {
-      expect(isPrivateIP('172.16.0.1')).toBe(true);
-      expect(isPrivateIP('172.31.255.255')).toBe(true);
-      expect(isPrivateIP('172.32.0.1')).toBe(false);
-      expect(isPrivateIP('172.15.0.1')).toBe(false);
-    });
+beforeEach(() => {
+  (globalThis as unknown as { Deno: unknown }).Deno = {
+    resolveDns: async (hostname: string) => {
+      const records = DNS[hostname];
+      if (!records) throw new Error('ENOTFOUND');
+      return records;
+    },
+  };
+});
 
-    it('should reject 192.168.0.0/16', () => {
-      expect(isPrivateIP('192.168.0.1')).toBe(true);
-      expect(isPrivateIP('192.168.255.255')).toBe(true);
-      expect(isPrivateIP('192.169.0.1')).toBe(false);
-    });
-
-    it('should reject 127.0.0.0/8 (loopback)', () => {
-      expect(isPrivateIP('127.0.0.1')).toBe(true);
-      expect(isPrivateIP('127.255.255.255')).toBe(true);
-    });
-
-    it('should reject 169.254.0.0/16 (link-local)', () => {
-      expect(isPrivateIP('169.254.0.1')).toBe(true);
-      expect(isPrivateIP('169.254.169.254')).toBe(true);
-    });
-
-    it('should reject 224.0.0.0/4 (multicast)', () => {
-      expect(isPrivateIP('224.0.0.1')).toBe(true);
-      expect(isPrivateIP('239.255.255.255')).toBe(true);
-    });
-
-    it('should reject cloud metadata IP 169.254.169.254', () => {
-      expect(isPrivateIP('169.254.169.254')).toBe(true);
-    });
-
-    it('should reject 100.64.0.0/10 (CGNAT)', () => {
-      expect(isPrivateIP('100.64.0.1')).toBe(true);
-      expect(isPrivateIP('100.127.255.255')).toBe(true);
-      expect(isPrivateIP('100.63.0.1')).toBe(false);
-    });
-
-    it('should reject 0.0.0.0/8 (current network)', () => {
-      expect(isPrivateIP('0.0.0.1')).toBe(true);
-    });
-
-    it('should reject 255.255.255.255 (broadcast)', () => {
-      expect(isPrivateIP('255.255.255.255')).toBe(true);
-    });
-
-    it('should reject 198.18.0.0/15 (benchmarking)', () => {
-      expect(isPrivateIP('198.18.0.1')).toBe(true);
-      expect(isPrivateIP('198.19.255.255')).toBe(true);
-      expect(isPrivateIP('198.20.0.1')).toBe(false);
-    });
-
-    it('should allow public IP addresses', () => {
-      expect(isPrivateIP('8.8.8.8')).toBe(false);
-      expect(isPrivateIP('1.1.1.1')).toBe(false);
-      expect(isPrivateIP('203.0.113.1')).toBe(true); // TEST-NET-3
-    });
+describe('SSRF guard - private IPv4 ranges', () => {
+  it('blocks RFC1918, loopback, link-local, CGNAT, multicast and reserved', () => {
+    for (const ip of [
+      '10.0.0.1',
+      '172.16.0.1',
+      '172.31.255.255',
+      '192.168.0.1',
+      '127.0.0.1',
+      '169.254.169.254',
+      '100.64.0.1',
+      '0.0.0.0',
+      '224.0.0.1',
+      '240.0.0.1',
+      '192.0.2.5',
+      '198.18.0.1',
+      '203.0.113.9',
+    ]) {
+      expect(isPrivateIP(ip), ip).toBe(true);
+    }
   });
 
-  describe('IPv6 validation', () => {
-    it('should reject ::1 (loopback)', () => {
-      expect(isPrivateIP('::1')).toBe(true);
-    });
-
-    it('should reject fe80::/10 (link-local)', () => {
-      expect(isPrivateIP('fe80::1')).toBe(true);
-      expect(isPrivateIP('fe90::1')).toBe(true);
-      expect(isPrivateIP('fea0::1')).toBe(true);
-      expect(isPrivateIP('feb0::1')).toBe(true);
-    });
-
-    it('should reject fc00::/7 (unique local)', () => {
-      expect(isPrivateIP('fc00::1')).toBe(true);
-      expect(isPrivateIP('fd00::1')).toBe(true);
-    });
-
-    it('should reject ff00::/8 (multicast)', () => {
-      expect(isPrivateIP('ff00::1')).toBe(true);
-      expect(isPrivateIP('ff02::1')).toBe(true);
-    });
-
-    it('should reject :: (unspecified)', () => {
-      expect(isPrivateIP('::')).toBe(true);
-    });
-
-    it('should reject IPv4-mapped IPv6 addresses', () => {
-      expect(isPrivateIP('::ffff:127.0.0.1')).toBe(true);
-      expect(isPrivateIP('::ffff:10.0.0.1')).toBe(true);
-    });
+  it('allows public addresses', () => {
+    expect(isPrivateIP('8.8.8.8')).toBe(false);
+    expect(isPrivateIP('93.184.216.34')).toBe(false);
+    expect(isPrivateIP('172.32.0.1')).toBe(false);
   });
 
-  describe('Invalid IP formats', () => {
-    it('should reject invalid IPv4', () => {
-      expect(isPrivateIP('256.0.0.1')).toBe(true);
-      expect(isPrivateIP('1.2.3')).toBe(true);
-      expect(isPrivateIP('1.2.3.4.5')).toBe(true);
-    });
-
-    it('should reject unknown formats', () => {
-      expect(isPrivateIP('not-an-ip')).toBe(true);
-      expect(isPrivateIP('')).toBe(true);
-    });
+  it('rejects malformed values', () => {
+    expect(isPrivateIP('256.0.0.1')).toBe(true);
+    expect(isPrivateIP('1.2.3')).toBe(true);
+    expect(isPrivateIP('not-an-ip')).toBe(true);
+    expect(isPrivateIP('')).toBe(true);
   });
 });
 
-describe('SSRF Guard - Hostname Validation', () => {
-  it('should reject localhost', () => {
-    expect(isBlockedHostname('localhost')).toBe(true);
-    expect(isBlockedHostname('LOCALHOST')).toBe(true);
-    expect(isBlockedHostname('sub.localhost')).toBe(true);
+describe('SSRF guard - IPv6', () => {
+  it('blocks loopback, unspecified, ULA, link-local and multicast', () => {
+    for (const ip of ['::1', '::', 'fe80::1', 'fd00::1', 'fc00::1', 'ff02::1']) {
+      expect(isPrivateIP(ip), ip).toBe(true);
+    }
   });
 
-  it('should reject cloud metadata endpoints', () => {
-    expect(isBlockedHostname('169.254.169.254')).toBe(true);
-    expect(isBlockedHostname('metadata.google.internal')).toBe(true);
-    expect(isBlockedHostname('metadata')).toBe(true);
+  it('blocks IPv4 embedded in the low 32 bits, in every notation', () => {
+    for (const ip of [
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '0:0:0:0:0:ffff:127.0.0.1',
+      '64:ff9b::7f00:1',
+      '64:ff9b::a9fe:a9fe',
+    ]) {
+      expect(isPrivateIP(ip), ip).toBe(true);
+    }
   });
 
-  it('should reject internal TLDs', () => {
-    expect(isBlockedHostname('foo.local')).toBe(true);
-    expect(isBlockedHostname('foo.internal')).toBe(true);
-    expect(isBlockedHostname('foo.corp')).toBe(true);
-    expect(isBlockedHostname('foo.home')).toBe(true);
-    expect(isBlockedHostname('foo.lan')).toBe(true);
-    expect(isBlockedHostname('foo.intranet')).toBe(true);
+  it('allows public IPv6', () => {
+    expect(isPrivateIP('2606:2800:220:1:248:1893:25c8:1946')).toBe(false);
   });
+});
 
-  it('should allow public hostnames', () => {
+describe('SSRF guard - hostnames, ports and paths', () => {
+  it('blocks localhost, metadata and internal TLDs', () => {
+    for (const host of [
+      'localhost',
+      'LOCALHOST',
+      'sub.localhost',
+      'metadata',
+      'metadata.google.internal',
+      'kubernetes.default.svc',
+      'db.internal',
+      'printer.local',
+      'nas.lan',
+    ]) {
+      expect(isBlockedHostname(host), host).toBe(true);
+    }
     expect(isBlockedHostname('example.com')).toBe(false);
-    expect(isBlockedHostname('api.example.com')).toBe(false);
-    expect(isBlockedHostname('google.com')).toBe(false);
   });
-});
 
-describe('SSRF Guard - Port Validation', () => {
-  it('should allow standard ports', () => {
+  it('allows only web ports', () => {
+    expect(isAllowedPort(null)).toBe(true);
     expect(isAllowedPort(80)).toBe(true);
     expect(isAllowedPort(443)).toBe(true);
     expect(isAllowedPort(8080)).toBe(true);
-    expect(isAllowedPort(8443)).toBe(true);
-    expect(isAllowedPort(null)).toBe(true);
-  });
-
-  it('should reject non-standard ports', () => {
-    expect(isAllowedPort(22)).toBe(false);
-    expect(isAllowedPort(3306)).toBe(false);
-    expect(isAllowedPort(6379)).toBe(false);
-    expect(isAllowedPort(5432)).toBe(false);
-    expect(isAllowedPort(27017)).toBe(false);
-    expect(isAllowedPort(9200)).toBe(false);
-  });
-});
-
-describe('SSRF Guard - URL Validation', () => {
-  it('should reject invalid URL formats', () => {
-    const result = validateUrlSync('not-a-url');
-    expect(result.allowed).toBe(false);
-    expect(result.error).toBe('Invalid URL format');
-  });
-
-  it('should reject non-HTTP schemes', () => {
-    const schemes = ['ftp://example.com', 'file:///etc/passwd', 'gopher://example.com', 'mailto:test@example.com'];
-    for (const scheme of schemes) {
-      const result = validateUrlSync(scheme);
-      expect(result.allowed).toBe(false);
-      expect(result.error).toBe('Only HTTP and HTTPS URLs are allowed');
+    for (const port of [22, 3306, 5432, 6379, 9200, 27017]) {
+      expect(isAllowedPort(port), String(port)).toBe(false);
     }
   });
 
-  it('should allow HTTP and HTTPS', () => {
-    const httpResult = validateUrlSync('http://example.com');
-    expect(httpResult.allowed).toBe(true);
-
-    const httpsResult = validateUrlSync('https://example.com');
-    expect(httpsResult.allowed).toBe(true);
-  });
-
-  it('should reject URLs with credentials', () => {
-    const result = validateUrlSync('https://user:pass@example.com');
-    expect(result.allowed).toBe(false);
-    expect(result.error).toBe('URLs with credentials are not allowed');
-  });
-
-  it('should reject localhost', () => {
-    const result = validateUrlSync('https://localhost/health');
-    expect(result.allowed).toBe(false);
-    expect(result.error).toBe('Hostname is not allowed for monitoring');
-  });
-
-  it('should reject cloud metadata endpoints', () => {
-    const result = validateUrlSync('http://169.254.169.254/latest/meta-data/');
-    expect(result.allowed).toBe(false);
-  });
-
-  it('should reject non-standard ports', () => {
-    const result = validateUrlSync('https://example.com:22/health');
-    expect(result.allowed).toBe(false);
-    expect(result.error).toBe('Port 22 is not allowed for monitoring');
-  });
-
-  it('should reject private IP addresses', () => {
-    const privateIPs = ['10.0.0.1', '172.16.0.1', '192.168.1.1'];
-    for (const ip of privateIPs) {
-      const result = validateUrlSync(`https://${ip}/health`);
-      expect(result.allowed).toBe(false);
-      expect(result.error).toBe('IP address is not allowed for monitoring');
-    }
-    // 127.0.0.1 is caught by hostname validation first
-    const loopback = validateUrlSync('https://127.0.0.1/health');
-    expect(loopback.allowed).toBe(false);
-  });
-
-  it('should reject cloud metadata paths', () => {
-    const paths = [
-      'https://example.com/latest/meta-data/',
-      'https://example.com/metadata/v1',
-      'https://example.com/computeMetadata/v1',
-    ];
-    for (const path of paths) {
-      const result = validateUrlSync(path);
-      expect(result.allowed).toBe(false);
-      expect(result.error).toBe('URL path contains blocked pattern');
-    }
-  });
-
-  it('should allow public URLs', () => {
-    const result = validateUrlSync('https://example.com/health');
-    expect(result.allowed).toBe(true);
-    expect(result.safeUrl).toBe('https://example.com/health');
-  });
-
-  it('should reject IPv6 loopback', () => {
-    const result = validateUrlSync('https://[::1]/health');
-    expect(result.allowed).toBe(false);
-    expect(result.error).toBe('IP address is not allowed for monitoring');
+  it('blocks cloud metadata paths', () => {
+    expect(isBlockedPath('/latest/meta-data/iam/')).toBe(true);
+    expect(isBlockedPath('/computeMetadata/v1/')).toBe(true);
+    expect(isBlockedPath('/health')).toBe(false);
   });
 });
 
-describe('SSRF Guard - Error Sanitization', () => {
-  it('should redact IP addresses', () => {
-    const result = sanitizeErrorMessage('Connection failed to 192.168.1.1:443');
-    expect(result).not.toContain('192.168.1.1');
-    expect(result).toContain('[IP REDACTED]');
+describe('SSRF guard - URL validation', () => {
+  it('rejects non-HTTP schemes and embedded credentials', async () => {
+    for (const url of ['file:///etc/passwd', 'gopher://example.com', 'ftp://example.com']) {
+      expect((await validateUrlForMonitoring(url)).allowed, url).toBe(false);
+    }
+    const creds = await validateUrlForMonitoring('https://user:pass@example.com/');
+    expect(creds.allowed).toBe(false);
+    expect(creds.error).toMatch(/credentials/i);
   });
 
-  it('should redact credentials in URLs', () => {
-    const result = sanitizeErrorMessage('Failed to connect to https://user:pass@example.com');
-    expect(result).not.toContain('user:pass');
-    expect(result).toContain('[CREDENTIALS REDACTED]');
+  it('rejects metadata and loopback literals before any request', async () => {
+    for (const url of [
+      'http://169.254.169.254/latest/meta-data/',
+      'http://localhost/',
+      'http://127.0.0.1/',
+      'http://[::1]/',
+      'http://[::ffff:127.0.0.1]/',
+      'http://[0:0:0:0:0:ffff:127.0.0.1]/',
+      'http://2130706433/',
+      'http://0177.0.0.1/',
+    ]) {
+      const result = await validateUrlForMonitoring(url);
+      expect(result.allowed, url).toBe(false);
+    }
   });
 
-  it('should truncate long messages', () => {
-    const longMessage = 'A'.repeat(600);
-    const result = sanitizeErrorMessage(longMessage);
-    expect(result.length).toBeLessThanOrEqual(500);
-    expect(result.endsWith('...')).toBe(true);
+  it('rejects disallowed ports and DNS names that resolve private', async () => {
+    expect((await validateUrlForMonitoring('https://example.com:22/')).allowed).toBe(false);
+    const rebind = await validateUrlForMonitoring('https://rebind.example/');
+    expect(rebind.allowed).toBe(false);
+    expect(rebind.error).toMatch(/private or reserved/);
+    const v6 = await validateUrlForMonitoring('https://v6private.example/');
+    expect(v6.allowed).toBe(false);
+  });
+
+  it('allows public HTTP/HTTPS URLs', async () => {
+    for (const url of ['https://example.com/health', 'http://api.example.com/v1']) {
+      const result = await validateUrlForMonitoring(url);
+      expect(result.allowed, url).toBe(true);
+      expect(result.safeUrl).toBe(url);
+    }
   });
 });
 
-describe('SSRF Guard - Header Redaction', () => {
-  it('should redact sensitive headers', () => {
-    const headers = {
-      'Authorization': 'Bearer secret-token',
-      'X-API-Key': 'secret-key',
-      'Content-Type': 'application/json',
-      'Accept': 'text/html',
-    };
-    const redacted = redactSensitiveHeaders(headers);
-    expect(redacted['Authorization']).toBe('[REDACTED]');
-    expect(redacted['X-API-Key']).toBe('[REDACTED]');
-    expect(redacted['Content-Type']).toBe('application/json');
-    expect(redacted['Accept']).toBe('text/html');
+describe('SSRF guard - redirect handling', () => {
+  const headers = {
+    authorization: 'Bearer secret-token',
+    cookie: 'session=abc',
+    'x-api-key': 'secret-key',
+    'user-agent': 'Pingoryx-Monitor/1.0',
+    accept: 'application/json',
+  };
+
+  it('keeps credentials on a same-origin redirect', () => {
+    const out = headersForRedirect(headers, 'https://api.example.com/a', 'https://api.example.com/b');
+    expect(out.authorization).toBe('Bearer secret-token');
+    expect(out.cookie).toBe('session=abc');
+    expect(out['x-api-key']).toBe('secret-key');
   });
 
-  it('should handle case-insensitive header names', () => {
-    const headers = {
-      'authorization': 'Bearer token',
-      'AUTHORIZATION': 'Bearer token2',
-      'x-api-key': 'key',
-    };
-    const redacted = redactSensitiveHeaders(headers);
-    expect(redacted['authorization']).toBe('[REDACTED]');
-    expect(redacted['AUTHORIZATION']).toBe('[REDACTED]');
-    expect(redacted['x-api-key']).toBe('[REDACTED]');
+  it('drops credentials on a cross-origin redirect', () => {
+    const out = headersForRedirect(headers, 'https://api.example.com/a', 'https://evil.example/b');
+    expect(out.authorization).toBeUndefined();
+    expect(out.cookie).toBeUndefined();
+    expect(out['x-api-key']).toBeUndefined();
+    expect(out.accept).toBe('application/json');
+    expect(out['user-agent']).toBe('Pingoryx-Monitor/1.0');
+  });
+
+  it('treats a scheme or port change as cross-origin', () => {
+    const scheme = headersForRedirect(headers, 'https://api.example.com/a', 'http://api.example.com/b');
+    expect(scheme.authorization).toBeUndefined();
+    const port = headersForRedirect(headers, 'https://api.example.com/a', 'https://api.example.com:8443/b');
+    expect(port.authorization).toBeUndefined();
+  });
+
+  it('fails closed on an unparseable URL', () => {
+    expect(headersForRedirect(headers, 'https://api.example.com/a', 'not a url')).toEqual({});
+  });
+
+  it('is wired into the worker redirect path', async () => {
+    const { readFileSync } = await import('node:fs');
+    const worker = readFileSync(new URL('../..//supabase/functions/monitor-worker/index.ts', import.meta.url), 'utf8');
+    expect(worker).toContain('headersForRedirect(headers, url, nextUrl)');
+    expect(worker).toContain('hasBody = false');
+  });
+});
+
+describe('SSRF guard - log hygiene', () => {
+  it('redacts IPs, credentials and bearer tokens', () => {
+    const message = sanitizeErrorMessage('connect to 10.0.0.5 failed: https://u:p@host authorization bearer abc.def');
+    expect(message).not.toContain('10.0.0.5');
+    expect(message).not.toContain('u:p@');
+    expect(message).not.toContain('abc.def');
+  });
+
+  it('redacts sensitive headers case-insensitively', () => {
+    const redacted = redactSensitiveHeaders({
+      Authorization: 'Bearer x',
+      AUTHORIZATION: 'Bearer y',
+      'X-API-Key': 'k',
+      Accept: 'text/html',
+    });
+    expect(redacted.Authorization).toBe('[redacted]');
+    expect(redacted.AUTHORIZATION).toBe('[redacted]');
+    expect(redacted['X-API-Key']).toBe('[redacted]');
+    expect(redacted.Accept).toBe('text/html');
   });
 });

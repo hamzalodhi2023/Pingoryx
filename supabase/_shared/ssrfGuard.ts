@@ -12,7 +12,7 @@
  * by the caller with `validateUrlForMonitoring`.
  */
 
-const ALLOWED_PORTS = [80, 443, 8080, 8443];
+export const ALLOWED_PORTS = [80, 443, 8080, 8443];
 
 const BLOCKED_HOSTNAMES = new Set([
   'localhost',
@@ -34,6 +34,18 @@ const BLOCKED_PATH_PATTERNS = [
   /\/computeMetadata\/v1/i,
   /\/api\/instance/i,
 ];
+
+/** Header names that carry credentials for the monitored API. */
+const CREDENTIAL_HEADERS = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'set-cookie',
+  'x-api-key',
+  'apikey',
+  'api-key',
+  'x-auth-token',
+]);
 
 export interface SSRFValidationResult {
   allowed: boolean;
@@ -68,26 +80,79 @@ export function isPrivateIP(ip: string): boolean {
   }
 
   if (value.includes(':')) {
-    if (value === '::' || value === '::1') return true;
-    if (/^0{0,4}:0{0,4}:0{0,4}:0{0,4}:0{0,4}:0{0,4}:0{0,4}:0{0,4}$/.test(value)) return true;
-    if (/^fe[89ab][0-9a-f]:/.test(value)) return true;          // fe80::/10
-    if (/^f[cd][0-9a-f]{2}:/.test(value)) return true;          // fc00::/7
-    if (/^ff[0-9a-f]{2}:/.test(value)) return true;             // ff00::/8
-    if (value.startsWith('::ffff:')) return isPrivateIP(value.slice(7));
-    // IPv4 embedded in the last 32 bits (e.g. 64:ff9b::7f00:1)
-    const tail = value.split(':').slice(-2).join(':');
-    if (/^[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(tail)) {
-      const [hi, lo] = tail.split(':').map((h) => Number.parseInt(h, 16));
-      const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    // Parse the literal into bytes instead of pattern-matching text: a DNS server may
+    // hand back any valid rendering ("0:0:0:0:0:ffff:127.0.0.1" instead of
+    // "::ffff:7f00:1"), and text patterns miss those forms.
+    const bytes = ipv6ToBytes(value);
+    if (!bytes) return true; // unparseable IPv6 literal: fail closed
+
+    if (bytes.every((b) => b === 0)) return true;                             // ::
+    if (bytes.slice(0, 15).every((b) => b === 0) && bytes[15] === 1) return true; // ::1
+    if (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80) return true;         // fe80::/10
+    if ((bytes[0] & 0xfe) === 0xfc) return true;                             // fc00::/7
+    if (bytes[0] === 0xff) return true;                                      // ff00::/8
+
+    // IPv4 embedded in the low 32 bits: ::ffff:0:0/96 (mapped), ::/96 (compatible)
+    // and 64:ff9b::/96 (NAT64).
+    const mappedPrefix =
+      bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 0xff && bytes[11] === 0xff;
+    const compatiblePrefix = bytes.slice(0, 12).every((b) => b === 0);
+    const nat64Prefix =
+      bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b &&
+      bytes.slice(4, 12).every((b) => b === 0);
+    if (mappedPrefix || compatiblePrefix || nat64Prefix) {
+      const ipv4 = `${bytes[12]}.${bytes[13]}.${bytes[14]}.${bytes[15]}`;
       if (isPrivateIP(ipv4)) return true;
     }
+
     return false;
   }
 
   return true;
 }
 
-function isBlockedHostname(hostname: string): boolean {
+/** Expand any valid IPv6 literal (including a dotted-quad tail) into 16 bytes. */
+function ipv6ToBytes(value: string): number[] | null {
+  let v = value.trim().toLowerCase();
+  if (v.startsWith('[') && v.endsWith(']')) v = v.slice(1, -1);
+  if (v.includes('%')) v = v.split('%')[0]; // drop a zone id
+
+  const lastColon = v.lastIndexOf(':');
+  if (lastColon < 0) return null;
+  const tail = v.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const parts = tail.split('.');
+    if (parts.length !== 4) return null;
+    const nums = parts.map((p) => Number.parseInt(p, 10));
+    if (nums.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return null;
+    // Rewrite the dotted-quad tail as two hex groups, then expand normally.
+    const hi = ((nums[0] << 8) | nums[1]).toString(16);
+    const lo = ((nums[2] << 8) | nums[3]).toString(16);
+    v = `${v.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const halves = v.split('::');
+  if (halves.length > 2) return null;
+  const parse = (s: string) => (s === '' ? [] : s.split(':'));
+  let groups = parse(halves[0]);
+  if (halves.length === 2) {
+    const right = parse(halves[1]);
+    const missing = 8 - groups.length - right.length;
+    if (missing < 0) return null;
+    groups = [...groups, ...Array(missing).fill('0'), ...right];
+  }
+  if (groups.length !== 8) return null;
+
+  const bytes: number[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+    const n = Number.parseInt(group, 16);
+    bytes.push((n >> 8) & 0xff, n & 0xff);
+  }
+  return bytes;
+}
+
+export function isBlockedHostname(hostname: string): boolean {
   const lower = hostname.toLowerCase();
   if (BLOCKED_HOSTNAMES.has(lower)) return true;
   if (lower.endsWith('.localhost') || lower.endsWith('.local')) return true;
@@ -101,6 +166,43 @@ function normalizeIpLiteral(hostname: string): string | null {
     ? hostname.slice(1, -1)
     : hostname;
   return /^[0-9.]+$/.test(unquoted) || unquoted.includes(':') ? unquoted : null;
+}
+
+export function isAllowedPort(port: number | null): boolean {
+  return port === null || ALLOWED_PORTS.includes(port);
+}
+
+export function isBlockedPath(path: string): boolean {
+  return BLOCKED_PATH_PATTERNS.some((pattern) => pattern.test(path));
+}
+
+/**
+ * Headers to send on a redirect. A redirect to a different origin must not receive the
+ * monitor's stored credentials (or the Host/Content-Length of the previous request):
+ * otherwise an API that redirects to a third party leaks its key. Same-origin redirects
+ * keep every header so ordinary trailing-slash redirects still work.
+ */
+export function headersForRedirect(
+  headers: Record<string, string>,
+  fromUrl: string,
+  toUrl: string,
+): Record<string, string> {
+  let sameOrigin: boolean;
+  try {
+    sameOrigin = new URL(fromUrl).origin === new URL(toUrl).origin;
+  } catch {
+    // Unparseable URL: fail closed and send no headers at all.
+    return {};
+  }
+  if (sameOrigin) return headers;
+
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    const name = key.toLowerCase();
+    if (CREDENTIAL_HEADERS.has(name) || name === 'host' || name === 'content-length') continue;
+    out[key] = value;
+  }
+  return out;
 }
 
 /**
