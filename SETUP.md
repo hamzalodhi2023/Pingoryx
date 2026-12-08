@@ -21,8 +21,9 @@ never in git):
 | Variable | Purpose |
 | --- | --- |
 | `CRON_SECRET` | shared secret the scheduler sends as `x-cron-secret` |
-| `RESEND_API_KEY` | optional, enables email alerts (Resend free tier) |
-| `ALERT_FROM_EMAIL` | optional, sender address, e.g. `Pingoryx <onboarding@resend.dev>` |
+| `RESEND_API_KEY` | required for email alerts; Resend API key (free tier) |
+| `ALERT_FROM_EMAIL` | required for email alerts; sender, e.g. `Pingoryx <onboarding@resend.dev>` |
+| `APP_BASE_URL` | public frontend URL used for Dashboard / monitor / incident links in emails |
 | `ALERT_TEST_TO` | optional default recipient for the `test-email` route |
 
 The service role key is provided to edge functions by Supabase itself as
@@ -129,8 +130,15 @@ incident.
 ### Email alerts (free)
 
 Email is delivered through Resend's HTTP API from the worker; the key never reaches the
-browser. If the secrets are missing, deliveries are recorded as `skipped` with the exact
-missing variable names in `alert_history.error` — they are not silently dropped.
+browser. Every alert includes a responsive branded HTML body and a plain-text fallback,
+with the monitor name, endpoint, method, status/reason, response time, incident details
+and workspace-scoped Dashboard / monitor / incident links.
+
+Required secrets: `RESEND_API_KEY` and `ALERT_FROM_EMAIL`. `APP_BASE_URL` is required for
+links to point at your deployment. If the email secrets are missing, the worker logs the
+exact missing variable names and email-only alerts stay pending (the claim expires after
+five minutes) so they are not lost; after seven days an unconfigured alert is closed with
+an explicit reason in `alert_history`.
 
 1. Create a free Resend account at <https://resend.com> (no card) and an API key with
    **Sending access** at <https://resend.com/api-keys>. Use the email address that should
@@ -141,6 +149,7 @@ missing variable names in `alert_history.error` — they are not silently droppe
    ```bash
    npx supabase secrets set RESEND_API_KEY=re_... \
      "ALERT_FROM_EMAIL=Pingoryx <onboarding@resend.dev>" \
+     APP_BASE_URL=https://your-app.example.com \
      --project-ref bljyzvuozbewkirxfezp
    npx supabase functions deploy monitor-worker \
      --project-ref bljyzvuozbewkirxfezp --no-verify-jwt
@@ -166,19 +175,23 @@ missing variable names in `alert_history.error` — they are not silently droppe
    npx supabase db query --linked "select status_code, content from net._http_response order by created desc limit 1;"
    ```
 
-   `email-status` returns `configured: true` and the sender; `test-email` returns the
-   Resend message id on success, or Resend's exact error (invalid key, unverified domain,
-   test-domain recipient restriction, quota exceeded) on failure. A 200 from the worker
-   alone is *not* proof of delivery — check the inbox and Resend → Logs.
+   `email-status` returns `configured: true`, the masked sender, `app_base_url` and the
+   exact `required_secrets` list. `test-email` renders the real DOWN template (with a
+   sample incident and `api_key=[redacted]` URL) and returns the Resend message id on
+   success, or Resend's exact error (invalid key, unverified domain, test-domain
+   recipient restriction, quota exceeded) on failure. A 200 from the worker alone is
+   *not* proof of delivery — check the inbox and Resend → Logs.
 
 4. To send to arbitrary recipients, verify a domain in Resend → Domains and change
    `ALERT_FROM_EMAIL` to an address at that domain. The free tier still applies.
 
 Known free-tier limits: 3,000 emails/month and 100/day (UTC reset, sent and received
 emails both count, each recipient counts separately), 3 domains, 30-day log retention,
-10 requests/second. The API returns `429 daily_quota_exceeded` or
-`monthly_quota_exceeded` without retrying; the worker records that error in
-`alert_history`.
+10 requests/second. Resend returns `429 daily_quota_exceeded` or
+`monthly_quota_exceeded`; the worker treats 429/5xx as retryable and retries the alert
+up to the existing three-attempt limit, recording the exact provider message in
+`alert_history`. Non-retryable 4xx errors (invalid key, unverified domain) are surfaced
+with a configuration hint.
 
 ## 5. Local development
 

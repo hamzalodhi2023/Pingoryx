@@ -41,4 +41,7 @@ export interface QueuedAlert {
   incident_id: string | null;
   event: 'down' | 'recovered';
   attempts: number;
+  created_at?: string;
+  claimed_at?: string | null;
+  last_error?: string | null;
 }

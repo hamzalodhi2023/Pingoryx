@@ -121,12 +121,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setWorkspaces(nextWorkspaces);
       setRoles(roleMap);
       setError(null);
+
+      // Alert emails link to /dashboard, /monitors/:id and /incidents with
+      // ?workspace=<organization id>. Honour it once so the recipient lands in the
+      // workspace that owns the monitor, persist it, and then remove the parameter so
+      // a later manual workspace switch is not overridden on the next refresh.
+      let requestedWorkspace: string | null = null;
+      try {
+        requestedWorkspace = new URL(window.location.href).searchParams.get('workspace');
+      } catch {
+        requestedWorkspace = null;
+      }
+      const requestedIsMember =
+        requestedWorkspace !== null && nextWorkspaces.some((w) => w.id === requestedWorkspace);
+
+      if (requestedIsMember && requestedWorkspace) {
+        try {
+          window.localStorage.setItem(storageKey(userId), requestedWorkspace);
+        } catch {
+          // ignore unavailable storage
+        }
+      }
+
       setCurrentId((previous) => {
         const stored = window.localStorage.getItem(storageKey(userId));
-        const candidate = previous ?? stored;
+        const candidate =
+          requestedIsMember && requestedWorkspace ? requestedWorkspace : (previous ?? stored);
         if (candidate && nextWorkspaces.some((w) => w.id === candidate)) return candidate;
         return nextWorkspaces[0]?.id ?? null;
       });
+
+      if (requestedIsMember) {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('workspace');
+          window.history.replaceState({}, '', url.toString());
+        } catch {
+          // ignore history failures
+        }
+      }
     } catch (loadError) {
       setError(withAuthHint(toMessage(loadError)));
     } finally {
