@@ -50,7 +50,7 @@ import {
   type MonitorInput,
   type MonitorSecretsInput,
 } from '../lib/api'
-import { formatDateTime, formatMs, formatUptime, intervalLabel, relativeTime, statusTone } from '../lib/format'
+import { formatDateTime, formatMs, formatUptime, intervalLabel, relativeTime, statusTone, formatErrorCategory } from '../lib/format'
 import { ManualCheckTracker, type CheckRow } from '../lib/manual-check'
 import type { Check, Incident, Monitor, MonitorSecretStatus as SecretStatus, WorkspaceAnalytics } from '../lib/types'
 
@@ -455,8 +455,9 @@ export default function MonitorDetailPage() {
                         <td className="py-2 text-muted">{formatDateTime(check.check_at)}</td>
                         <td className="py-2">
                           <Badge tone={statusTone(check.status)}>{check.status}</Badge>
+                          <span className="text-xs text-muted ml-1">{formatErrorCategory(check.status, check.error_message)}</span>
                         </td>
-                        <td className="py-2 text-ink">{check.status_code ?? '—'}</td>
+                        <td className="py-2 text-ink">{check.status_code !== null ? `HTTP ${check.status_code}` : '—'}</td>
                         <td className="py-2 text-ink">{formatMs(check.response_time_ms)}</td>
                       </tr>
                     ))}

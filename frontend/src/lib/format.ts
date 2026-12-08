@@ -67,3 +67,51 @@ export function statusTone(status: string): 'success' | 'danger' | 'warning' | '
   if (status === 'paused' || status === 'acknowledged' || status === 'unknown') return 'warning';
   return 'muted';
 }
+
+export function formatErrorCategory(status: string, errorMessage: string | null): string {
+  if (!errorMessage) return 'Other';
+  const lowered = errorMessage.toLowerCase();
+
+  // Timeout checks
+  if (/timeout|timed out|exceeded/.test(lowered)) {
+    return 'Timeout';
+  }
+
+  // HTTP error codes - check for common patterns in error message
+  if (/http|500|503|404|403|401|400/.test(lowered)) {
+    return 'HTTP error';
+  }
+
+  // DNS resolution failure
+  if (/\bdns\b/.test(lowered) || /resolution/.test(lowered)) {
+    return 'DNS resolution failure';
+  }
+
+  // Connection refused
+  if (/connection refused|refused/.test(lowered)) {
+    return 'Connection refused';
+  }
+
+  // Connection reset
+  if (/connection reset|reset/.test(lowered)) {
+    return 'Connection reset';
+  }
+
+  // TLS/SSL failure
+  if (/tls|ssl/.test(lowered) || /error/.test(lowered)) {
+    return 'TLS/SSL failure';
+  }
+
+  // Network failure
+  if (/network/.test(lowered)) {
+    return 'Network failure';
+  }
+
+  // Unexpected response
+  if (/unexpected/.test(lowered)) {
+    return 'Unexpected response';
+  }
+
+  // Other safely classified errors
+  return 'Other error';
+}
