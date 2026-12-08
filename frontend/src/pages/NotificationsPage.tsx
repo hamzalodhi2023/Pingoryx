@@ -189,11 +189,13 @@ export default function NotificationsPage() {
                   <div>
                     <dt className="font-medium text-ink">Email</dt>
                     <dd className="text-muted">
-                      Email delivery runs through a free transactional email provider. Set{' '}
+                      Email delivery uses Resend's free tier (3,000 emails/month, 100/day, no card). Set{' '}
                       <code className="rounded bg-canvas px-1">RESEND_API_KEY</code> and{' '}
                       <code className="rounded bg-canvas px-1">ALERT_FROM_EMAIL</code> as Supabase
-                      function secrets and redeploy the worker. Until then, deliveries are recorded as
-                      “skipped” rather than pretending to send.
+                      function secrets and redeploy the worker. Before a domain is verified, the
+                      shared <code className="rounded bg-canvas px-1">onboarding@resend.dev</code>{' '}
+                      sender only delivers to the address on the Resend account. Until then,
+                      deliveries are recorded as “skipped” rather than pretending to send.
                     </dd>
                   </div>
                 </dl>

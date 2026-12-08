@@ -361,41 +361,96 @@ interface DeliveryPreference {
   webhookUrl: string | null;
 }
 
+interface NotificationPreferenceRow {
+  user_id: string;
+  email_notifications: boolean | null;
+  notify_on_down: boolean | null;
+  notify_on_recovery: boolean | null;
+  alert_email: string | null;
+  webhook_notifications: boolean | null;
+  webhook_url: string | null;
+}
+
+function isDeliverableEmail(value: string | null | undefined): value is string {
+  return typeof value === 'string' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value.trim());
+}
+
 async function loadPreferences(alert: QueuedAlert): Promise<DeliveryPreference[]> {
-  const { data: members } = await supabase
+  const { data: members, error: memberError } = await supabase
     .from('workspace_memberships')
-    .select('user_id, role')
+    .select('user_id')
     .eq('organization_id', alert.organization_id)
     .eq('status', 'active');
 
-  const userIds = (members ?? []).map((m) => m.user_id as string);
-  if (userIds.length === 0) return [];
+  if (memberError) {
+    console.error(
+      `[alerts] could not load workspace members for ${alert.organization_id}: ${memberError.message}`,
+    );
+    return [];
+  }
 
-  const [{ data: prefs }, { data: profiles }] = await Promise.all([
-    supabase
-      .from('notification_preferences')
-      .select('user_id, email_notifications, notify_on_down, notify_on_recovery, alert_email, webhook_notifications, webhook_url')
-      .in('user_id', userIds),
-    supabase.from('user_profiles').select('id, email').in('id', userIds),
-  ]);
+  const userIds = (members ?? []).map((m) => m.user_id as string);
+  if (userIds.length === 0) {
+    console.warn(`[alerts] workspace ${alert.organization_id} has no active members to notify`);
+    return [];
+  }
+
+  const [{ data: prefs, error: prefError }, { data: profiles, error: profileError }] =
+    await Promise.all([
+      supabase
+        .from('notification_preferences')
+        .select('user_id, email_notifications, notify_on_down, notify_on_recovery, alert_email, webhook_notifications, webhook_url')
+        .in('user_id', userIds),
+      supabase.from('user_profiles').select('id, email').in('id', userIds),
+    ]);
+
+  if (prefError) console.error(`[alerts] could not load notification preferences: ${prefError.message}`);
+  if (profileError) console.error(`[alerts] could not load profile emails: ${profileError.message}`);
 
   const profileEmail = new Map<string, string>();
   for (const profile of profiles ?? []) {
-    if (typeof profile.email === 'string' && profile.email.length > 0) {
-      profileEmail.set(profile.id as string, profile.email);
+    if (isDeliverableEmail(profile.email as string | null)) {
+      profileEmail.set(profile.id as string, (profile.email as string).trim());
     }
+  }
+
+  const prefByUser = new Map<string, NotificationPreferenceRow>();
+  for (const pref of (prefs ?? []) as NotificationPreferenceRow[]) {
+    prefByUser.set(pref.user_id, pref);
   }
 
   const emailEnabled = alert.event === 'down' ? 'notify_on_down' : 'notify_on_recovery';
   const deliveries: DeliveryPreference[] = [];
 
-  for (const pref of prefs ?? []) {
-    const wantsEmail = pref.email_notifications !== false && pref[emailEnabled] !== false;
-    const address = (pref.alert_email as string | null) || profileEmail.get(pref.user_id as string) || null;
-    const webhookUrl = pref.webhook_notifications ? (pref.webhook_url as string | null) : null;
-    if (wantsEmail || webhookUrl) {
-      deliveries.push({ email: wantsEmail ? address : null, webhookUrl: webhookUrl || null });
+  for (const userId of userIds) {
+    const pref = prefByUser.get(userId);
+    // A member who never opened the notifications page has no row yet. The schema
+    // defaults are "email on", so fall back to those instead of silently skipping them.
+    const wantsEmail = pref
+      ? pref.email_notifications !== false && pref[emailEnabled] !== false
+      : true;
+    const address = (pref?.alert_email ?? '').trim() || profileEmail.get(userId) || null;
+    const webhookUrl = pref?.webhook_notifications
+      ? (pref.webhook_url ?? '').trim() || null
+      : null;
+
+    if (wantsEmail && !isDeliverableEmail(address)) {
+      console.warn(
+        `[alerts] no deliverable email for member ${userId} on alert ${alert.id}; ` +
+          'set an alert email in Notifications or make sure the Clerk profile email synced',
+      );
     }
+
+    if ((wantsEmail && isDeliverableEmail(address)) || webhookUrl) {
+      deliveries.push({
+        email: wantsEmail && isDeliverableEmail(address) ? address : null,
+        webhookUrl,
+      });
+    }
+  }
+
+  if (deliveries.length === 0) {
+    console.warn(`[alerts] no enabled notification channel for alert ${alert.id} (${alert.event})`);
   }
 
   return deliveries;
@@ -423,35 +478,87 @@ async function sendWebhook(url: string, payload: unknown): Promise<{ ok: boolean
   }
 }
 
-async function sendEmail(
-  to: string,
-  subject: string,
-  text: string,
-): Promise<{ ok: boolean; error?: string; skipped?: boolean }> {
-  const apiKey = Deno.env.get('RESEND_API_KEY') ?? '';
-  const from = Deno.env.get('ALERT_FROM_EMAIL') ?? '';
+interface EmailConfig {
+  apiKey: string;
+  from: string;
+  missing: string[];
+}
 
-  if (!apiKey || !from) {
-    return {
-      ok: false,
-      skipped: true,
-      error: 'Email delivery is not configured (RESEND_API_KEY / ALERT_FROM_EMAIL missing)',
-    };
+function readEmailConfig(): EmailConfig {
+  const apiKey = (Deno.env.get('RESEND_API_KEY') ?? '').trim();
+  const from = (Deno.env.get('ALERT_FROM_EMAIL') ?? '').trim();
+  const missing: string[] = [];
+  if (!apiKey) missing.push('RESEND_API_KEY');
+  if (!from) missing.push('ALERT_FROM_EMAIL');
+  return { apiKey, from, missing };
+}
+
+function maskSender(value: string): string {
+  const bracketed = value.match(/<([^>]+)>/);
+  return maskEmail(bracketed ? bracketed[1] : value);
+}
+
+interface EmailResult {
+  ok: boolean;
+  error?: string;
+  skipped?: boolean;
+  providerId?: string;
+}
+
+async function sendEmail(to: string, subject: string, text: string): Promise<EmailResult> {
+  const config = readEmailConfig();
+
+  if (config.missing.length > 0) {
+    const error = `Email delivery is not configured (missing ${config.missing.join(', ')})`;
+    console.warn(
+      `[alerts] ${error}; ${maskEmail(to)} was not contacted. ` +
+        'Set the Supabase function secrets and redeploy monitor-worker.',
+    );
+    return { ok: false, skipped: true, error };
   }
 
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from, to, subject, text }),
+      headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: config.from, to, subject, text }),
       signal: AbortSignal.timeout(10000),
     });
-    await response.body?.cancel();
-    return response.ok
-      ? { ok: true }
-      : { ok: false, error: `Email provider responded with ${response.status}` };
+
+    const raw = await response.text();
+    let payload: Record<string, unknown> | null = null;
+    try {
+      payload = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      // Resend puts the actionable reason in `message` (unverified domain, test-domain
+      // recipient limit, invalid key, quota exceeded). Surface it instead of only the
+      // status code, otherwise a 403 is indistinguishable from a network failure.
+      const providerMessage =
+        typeof payload?.message === 'string'
+          ? payload.message
+          : typeof payload?.error === 'string'
+            ? payload.error
+            : raw.slice(0, 300);
+      const error = `Email provider responded with ${response.status}${providerMessage ? `: ${providerMessage}` : ''}`;
+      console.error(
+        `[alerts] ${error} (recipient ${maskEmail(to)}, sender ${maskSender(config.from)})`,
+      );
+      return { ok: false, error };
+    }
+
+    const providerId = typeof payload?.id === 'string' ? payload.id : undefined;
+    console.log(
+      `[alerts] email accepted by Resend for ${maskEmail(to)} (id ${providerId ?? 'none'})`,
+    );
+    return { ok: true, providerId };
   } catch (error) {
-    return { ok: false, error: sanitizeErrorMessage((error as Error).message) };
+    const message = sanitizeErrorMessage((error as Error).message);
+    console.error(`[alerts] email request failed for ${maskEmail(to)}: ${message}`);
+    return { ok: false, error: message };
   }
 }
 
@@ -471,16 +578,16 @@ function maskUrl(url: string): string {
 }
 
 async function drainAlerts(): Promise<Response> {
-  const { data: alerts, error } = await supabase
-    .from('alert_queue')
-    .select('id, organization_id, monitor_id, incident_id, event, attempts')
-    .is('processed_at', null)
-    .order('created_at', { ascending: true })
-    .limit(20);
+  // Atomic claim: overlapping cron runs lease different alerts, so an email can never
+  // be sent twice for the same queue row. Claims expire after 5 minutes on a crash.
+  const { data: alerts, error } = await supabase.rpc('claim_pending_alerts', { p_limit: 20 });
 
   if (error) {
-    console.error(`Failed to read alert queue: ${error.message}`);
-    return json({ error: 'Failed to read alert queue' }, 500);
+    console.error(
+      `[alerts] could not claim pending alerts: ${error.message}. ` +
+        'Apply migration 023_alert_delivery_hardening before deploying this worker.',
+    );
+    return json({ error: 'Failed to claim pending alerts' }, 500);
   }
 
   if (!alerts || alerts.length === 0) {
@@ -516,8 +623,21 @@ async function drainAlerts(): Promise<Response> {
       occurred_at: new Date().toISOString(),
     };
 
+    if (alert.event !== 'down' && alert.event !== 'recovered') {
+      console.warn(`[alerts] unsupported event "${alert.event}" on alert ${alert.id}; marking skipped`);
+      await supabase.rpc('record_alert_result', {
+        p_alert_id: alert.id,
+        p_channel: 'none',
+        p_destination: null,
+        p_status: 'skipped',
+        p_error: `Unsupported alert event: ${alert.event}`,
+      });
+      continue;
+    }
+
     const deliveries = await loadPreferences(alert);
     let attempted = false;
+    const emailed = new Set<string>();
 
     for (const delivery of deliveries) {
       if (delivery.webhookUrl) {
@@ -534,6 +654,13 @@ async function drainAlerts(): Promise<Response> {
       }
 
       if (delivery.email) {
+        const normalized = delivery.email.trim().toLowerCase();
+        // Two members can share the same alert address (e.g. an on-call inbox).
+        if (emailed.has(normalized)) {
+          console.warn(`[alerts] duplicate email destination on alert ${alert.id}; skipping repeat send`);
+          continue;
+        }
+        emailed.add(normalized);
         attempted = true;
         const result = await sendEmail(delivery.email, subject, text);
         await supabase.rpc('record_alert_result', {
@@ -543,7 +670,12 @@ async function drainAlerts(): Promise<Response> {
           p_status: result.ok ? 'sent' : result.skipped ? 'skipped' : 'failed',
           p_error: result.error ?? null,
         });
-        if (result.ok) delivered += 1;
+        if (result.ok) {
+          delivered += 1;
+          console.log(`[alerts] ${alert.event} email delivered for alert ${alert.id}`);
+        } else if (!result.skipped) {
+          console.error(`[alerts] ${alert.event} email failed for alert ${alert.id}: ${result.error}`);
+        }
       }
     }
 
@@ -593,6 +725,49 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { data, error } = await supabase.rpc('prune_monitor_history', { p_retain_days: 30 });
       if (error) return json({ error: 'Prune failed' }, 500);
       return json({ deleted: data });
+    }
+
+    if (route === '/email-status') {
+      const config = readEmailConfig();
+      return json({
+        provider: 'resend',
+        configured: config.missing.length === 0,
+        missing: config.missing,
+        from: config.from ? maskSender(config.from) : null,
+      });
+    }
+
+    if (route === '/test-email') {
+      let body: Record<string, unknown> = {};
+      try {
+        body = (await req.json()) as Record<string, unknown>;
+      } catch {
+        body = {};
+      }
+      const to =
+        typeof body.to === 'string'
+          ? body.to.trim()
+          : (Deno.env.get('ALERT_TEST_TO') ?? '').trim();
+      if (!isDeliverableEmail(to)) {
+        return json(
+          { error: 'Provide a valid recipient as {"to":"you@example.com"} or set the ALERT_TEST_TO secret' },
+          400,
+        );
+      }
+
+      const result = await sendEmail(
+        to,
+        '[Pingoryx] Test alert email',
+        'This is a test email from Pingoryx. If you received it, email alert delivery is configured correctly.',
+      );
+      return json(
+        {
+          ...result,
+          recipient: maskEmail(to),
+          configured: readEmailConfig().missing.length === 0,
+        },
+        result.ok ? 200 : 502,
+      );
     }
 
     if (route === '/health') {

@@ -1,8 +1,8 @@
 # Pingoryx setup and deployment
 
 Everything here runs on free tiers: Supabase (database + edge functions + pg_cron),
-Clerk (authentication) and Vite/React. No paid service is required; the only optional
-paid-ish piece is transactional email, and webhook alerts work without it.
+Clerk (authentication), Vite/React and Resend's free email tier (3,000 emails/month,
+100/day, no card). Webhook alerts work without any email provider.
 
 ## 1. Environment variables
 
@@ -21,8 +21,9 @@ never in git):
 | Variable | Purpose |
 | --- | --- |
 | `CRON_SECRET` | shared secret the scheduler sends as `x-cron-secret` |
-| `RESEND_API_KEY` | optional, enables email alerts |
-| `ALERT_FROM_EMAIL` | optional, verified sender for email alerts |
+| `RESEND_API_KEY` | optional, enables email alerts (Resend free tier) |
+| `ALERT_FROM_EMAIL` | optional, sender address, e.g. `Pingoryx <onboarding@resend.dev>` |
+| `ALERT_TEST_TO` | optional default recipient for the `test-email` route |
 
 The service role key is provided to edge functions by Supabase itself as
 `SUPABASE_SERVICE_ROLE_KEY`. It must never appear in the frontend, in `.env.local` as a
@@ -66,11 +67,11 @@ The authoritative schema is `migrations/20240101_015…021`. Migrations `001…0
 legacy files kept for history; they are broken (`001` references `organizations` before
 `002` creates it, `014` comments a table that does not exist) and must not be applied.
 
-Migrations `015…022` are applied to the linked Supabase project (`bljyzvuozbewkirxfezp`).
+Migrations `015…023` are applied to the linked Supabase project (`bljyzvuozbewkirxfezp`).
 The CLI only reads `supabase/migrations` and needs 14-digit versions, so that directory
-holds copies named `20240101000015_…` through `20240101000022_…`. **When adding a
-migration, add it in both places** (`migrations/20240101_023_x.sql` and
-`supabase/migrations/20240101000023_x.sql`) and push:
+holds copies named `20240101000015_…` through `20240101000023_…`. **When adding a
+migration, add it in both places** (`migrations/20240101_024_x.sql` and
+`supabase/migrations/20240101000024_x.sql`) and push:
 
 ```bash
 npx supabase db push --linked --yes
@@ -120,7 +121,64 @@ npx supabase db query --linked \
 The worker also accepts a `SUPABASE_SERVICE_ROLE_KEY` bearer token (used when invoking it
 manually), leases due checks so two runs cannot check the same monitor twice, revalidates
 every redirect hop against the SSRF guard, caps responses at 128 KB, and drains the alert
-queue to webhooks and (when configured) email.
+queue to webhooks and (when configured) email. Alerts are leased atomically by
+`claim_pending_alerts` (migration 023), so overlapping cron runs cannot deliver the same
+email twice, and a unique index allows only one `down` and one `recovered` alert per
+incident.
+
+### Email alerts (free)
+
+Email is delivered through Resend's HTTP API from the worker; the key never reaches the
+browser. If the secrets are missing, deliveries are recorded as `skipped` with the exact
+missing variable names in `alert_history.error` — they are not silently dropped.
+
+1. Create a free Resend account at <https://resend.com> (no card) and an API key with
+   **Sending access** at <https://resend.com/api-keys>. Use the email address that should
+   receive alerts: until a domain is verified, Resend's shared `onboarding@resend.dev`
+   sender only delivers to that address.
+2. Store the key as an Edge Function secret (never in `.env.local`, never in git):
+
+   ```bash
+   npx supabase secrets set RESEND_API_KEY=re_... \
+     "ALERT_FROM_EMAIL=Pingoryx <onboarding@resend.dev>" \
+     --project-ref bljyzvuozbewkirxfezp
+   npx supabase functions deploy monitor-worker \
+     --project-ref bljyzvuozbewkirxfezp --no-verify-jwt
+   ```
+
+3. Verify configuration and delivery. The worker requires `x-cron-secret`, which lives in
+   `internal_settings`; the query below reads it inside Postgres so it is never printed or
+   committed. `pg_net` sends the request asynchronously and stores the response:
+
+   ```bash
+   npx supabase db query --linked "select net.http_post(
+     url := 'https://bljyzvuozbewkirxfezp.supabase.co/functions/v1/monitor-worker/email-status',
+     headers := jsonb_build_object('content-type','application/json',
+       'x-cron-secret',(select value from public.internal_settings where key='cron_secret')),
+     body := '{}'::jsonb);"
+   npx supabase db query --linked "select status_code, content from net._http_response order by created desc limit 1;"
+
+   npx supabase db query --linked "select net.http_post(
+     url := 'https://bljyzvuozbewkirxfezp.supabase.co/functions/v1/monitor-worker/test-email',
+     headers := jsonb_build_object('content-type','application/json',
+       'x-cron-secret',(select value from public.internal_settings where key='cron_secret')),
+     body := jsonb_build_object('to','you@example.com'));"
+   npx supabase db query --linked "select status_code, content from net._http_response order by created desc limit 1;"
+   ```
+
+   `email-status` returns `configured: true` and the sender; `test-email` returns the
+   Resend message id on success, or Resend's exact error (invalid key, unverified domain,
+   test-domain recipient restriction, quota exceeded) on failure. A 200 from the worker
+   alone is *not* proof of delivery — check the inbox and Resend → Logs.
+
+4. To send to arbitrary recipients, verify a domain in Resend → Domains and change
+   `ALERT_FROM_EMAIL` to an address at that domain. The free tier still applies.
+
+Known free-tier limits: 3,000 emails/month and 100/day (UTC reset, sent and received
+emails both count, each recipient counts separately), 3 domains, 30-day log retention,
+10 requests/second. The API returns `429 daily_quota_exceeded` or
+`monthly_quota_exceeded` without retrying; the worker records that error in
+`alert_history`.
 
 ## 5. Local development
 
