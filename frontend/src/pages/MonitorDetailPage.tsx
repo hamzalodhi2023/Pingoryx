@@ -1,6 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Pause, Play, RefreshCw, Settings2, Trash2 } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  Settings2,
+  Trash2,
+} from 'lucide-react'
 import {
   CartesianGrid,
   Line,
@@ -21,6 +32,7 @@ import {
   Modal,
   Skeleton,
   StatCard,
+  cx,
 } from '../components/ui'
 import { useApp } from '../context/AppContext'
 import { useLiveData } from '../context/LiveDataContext'
@@ -39,7 +51,16 @@ import {
   type MonitorSecretsInput,
 } from '../lib/api'
 import { formatDateTime, formatMs, formatUptime, intervalLabel, relativeTime, statusTone } from '../lib/format'
+import { ManualCheckTracker, type CheckRow } from '../lib/manual-check'
 import type { Check, Incident, Monitor, MonitorSecretStatus as SecretStatus, WorkspaceAnalytics } from '../lib/types'
+
+type ManualCheckUi =
+  | { phase: 'idle' }
+  | { phase: 'queued' }
+  | { phase: 'recorded'; check: CheckRow }
+  | { phase: 'timeout' }
+  | { phase: 'paused' }
+  | { phase: 'error'; message: string }
 
 export default function MonitorDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -57,6 +78,9 @@ export default function MonitorDetailPage() {
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [checkState, setCheckState] = useState<ManualCheckUi>({ phase: 'idle' })
+  const trackerRef = useRef(new ManualCheckTracker())
+  const mountedRef = useRef(true)
 
   const load = useCallback(async (silent = false) => {
     if (!client || !workspace || !id) return
@@ -96,6 +120,18 @@ export default function MonitorDetailPage() {
   }, [load])
 
   useLiveSync(() => void load(true))
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  // A different monitor means a different check history and check state.
+  useEffect(() => {
+    setCheckState({ phase: 'idle' })
+  }, [id])
 
   const stats = analytics?.monitors?.[0]
   // Derived health, so a stale check can never present as up or down.
@@ -144,16 +180,50 @@ export default function MonitorDetailPage() {
     }
   }
 
+  /**
+   * Queue a check and wait for it to be persisted.
+   *
+   * The worker only claims monitors with `is_active = TRUE`, so a paused monitor must
+   * be resumed first — otherwise the queue write would sit there forever and the UI
+   * would look broken. For active monitors the tracker prevents double-clicks, polls
+   * the same query Recent checks uses, and reports recorded / timeout honestly.
+   */
   const runNow = async () => {
     if (!client || !monitor) return
-    setBusy(true)
+    if (checkState.phase === 'queued') return
+    setError(null)
+
+    if (!monitor.is_active) {
+      setCheckState({ phase: 'paused' })
+      return
+    }
+
+    setCheckState({ phase: 'queued' })
     try {
-      await requestMonitorCheck(client, monitor.id)
-      setError(null)
+      const result = await trackerRef.current.run(monitor.id, {
+        isActive: () => monitor.is_active,
+        request: () => requestMonitorCheck(client, monitor.id),
+        latest: () => fetchChecks(client, monitor.id, 1),
+      })
+      if (!mountedRef.current) return
+
+      if (result.outcome === 'recorded') {
+        setCheckState({ phase: 'recorded', check: result.check })
+        await load(true)
+      } else if (result.outcome === 'duplicate') {
+        // Another run is already in flight; leave the queued state in place.
+      } else if (result.outcome === 'paused') {
+        setCheckState({ phase: 'paused' })
+      } else {
+        setCheckState({ phase: 'timeout' })
+      }
     } catch (runError) {
-      setError(runError instanceof Error ? runError.message : 'Could not schedule a check.')
-    } finally {
-      setBusy(false)
+      if (!mountedRef.current) return
+      setCheckState({
+        phase: 'error',
+        message:
+          runError instanceof Error ? runError.message : 'Could not request a check for this monitor.',
+      })
     }
   }
 
@@ -224,7 +294,12 @@ export default function MonitorDetailPage() {
 
           {canWrite ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => void runNow()} loading={busy}>
+              <Button
+                variant="secondary"
+                onClick={() => void runNow()}
+                loading={checkState.phase === 'queued'}
+                disabled={busy}
+              >
                 <RefreshCw size={15} /> Check now
               </Button>
               <Button variant="secondary" onClick={() => void togglePause()} disabled={busy}>
@@ -240,6 +315,73 @@ export default function MonitorDetailPage() {
             </div>
           ) : null}
         </div>
+
+        {checkState.phase !== 'idle' ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className={cx(
+              'flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border px-3 py-2 text-sm',
+              checkState.phase === 'error'
+                ? 'border-danger/30 bg-danger/5 text-danger'
+                : 'border-edge bg-panel text-muted',
+            )}
+          >
+            {checkState.phase === 'queued' ? (
+              <>
+                <Loader2 size={15} className="animate-spin text-accent" aria-hidden />
+                <span className="min-w-0 break-words text-ink">
+                  Check queued. The worker records it within about 30 seconds.
+                </span>
+              </>
+            ) : null}
+
+            {checkState.phase === 'recorded' ? (
+              <>
+                <CheckCircle2 size={15} className="text-success" aria-hidden />
+                <span className="text-ink">Check recorded</span>
+                <Badge tone={statusTone(checkState.check.status ?? 'unknown')}>
+                  {checkState.check.status ?? 'recorded'}
+                </Badge>
+                <span>status {checkState.check.status_code ?? '—'}</span>
+                <span aria-hidden>·</span>
+                <span>{formatMs(checkState.check.response_time_ms)}</span>
+              </>
+            ) : null}
+
+            {checkState.phase === 'timeout' ? (
+              <>
+                <Clock size={15} aria-hidden />
+                <span className="min-w-0 break-words">
+                  No result yet. The worker runs every 30 seconds and Recent checks updates
+                  automatically when the row is stored.
+                </span>
+                <Button variant="ghost" size="sm" onClick={() => void load(true)}>
+                  <RefreshCw size={14} /> Refresh
+                </Button>
+              </>
+            ) : null}
+
+            {checkState.phase === 'paused' ? (
+              <>
+                <Pause size={15} className="text-warning" aria-hidden />
+                <span className="min-w-0 break-words text-ink">
+                  This monitor is paused, so scheduled and manual checks are skipped.
+                </span>
+                <Button variant="secondary" size="sm" onClick={() => void togglePause()} disabled={busy}>
+                  <Play size={14} /> Resume to run checks
+                </Button>
+              </>
+            ) : null}
+
+            {checkState.phase === 'error' ? (
+              <>
+                <AlertCircle size={15} aria-hidden />
+                <span className="min-w-0 break-words">{checkState.message}</span>
+              </>
+            ) : null}
+          </div>
+        ) : null}
 
         {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
 

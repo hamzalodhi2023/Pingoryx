@@ -317,9 +317,13 @@ export default function SettingsPage() {
                   {profile?.first_name?.[0] ?? profile?.email?.[0] ?? 'U'}
                 </span>
               )}
-              <div>
-                <p className="text-sm font-medium text-ink">{profile?.full_name || 'Your name'}</p>
-                <p className="text-sm text-muted">{profile?.email || user?.primaryEmailAddress?.emailAddress}</p>
+              <div className="min-w-0">
+                <p className="break-words text-sm font-medium text-ink">
+                  {profile?.full_name || 'Your name'}
+                </p>
+                <p className="break-all text-sm text-muted">
+                  {profile?.email || user?.primaryEmailAddress?.emailAddress}
+                </p>
                 <p className="mt-0.5 text-xs text-faint">
                   Account created {formatDateTime(profile?.created_at ?? user?.createdAt?.toISOString())}
                 </p>
@@ -344,7 +348,11 @@ export default function SettingsPage() {
             </div>
 
             <div className="mt-4">
-              <Field label="Email" htmlFor="profile-email" hint="Managed by Clerk — change it from the avatar menu.">
+              <Field
+                label="Email"
+                htmlFor="profile-email"
+                hint="Managed by Clerk — open Sign-in & security from the account menu."
+              >
                 <Input
                   id="profile-email"
                   value={user?.primaryEmailAddress?.emailAddress ?? ''}
@@ -465,7 +473,7 @@ export default function SettingsPage() {
                             {label}
                             {member.user_id === userId ? ' (you)' : ''}
                           </p>
-                          <p className="truncate text-xs text-muted">
+                          <p className="break-all text-xs text-muted">
                             {member.profile?.email || member.user_id} · joined {formatDateTime(member.joined_at)}
                           </p>
                         </div>
@@ -544,7 +552,7 @@ export default function SettingsPage() {
                     {invitations.map((invitation) => (
                       <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
                         <div className="min-w-0">
-                          <p className="truncate text-sm text-ink">
+                          <p className="break-words text-sm text-ink">
                             {invitation.email} <span className="text-muted">· {invitation.role}</span>
                           </p>
                           <p className="text-xs text-muted">

@@ -99,6 +99,10 @@
 
   body {
     margin: 0;
+    /* Long URLs and unbroken identifiers must never create page-level sideways scroll.
+       `clip` (unlike `hidden`) does not turn the body into a scroll container, so the
+       sticky header keeps working. Wide tables scroll in their own wrapper. */
+    overflow-x: clip;
     background-color: var(--canvas);
     color: var(--ink);
     font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;

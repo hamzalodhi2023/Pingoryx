@@ -195,7 +195,7 @@ export default function MonitorsPage() {
                           <Link to={`/monitors/${monitor.id}`} className="font-medium text-ink hover:text-accent">
                             {monitor.name}
                           </Link>
-                          <p className="mt-0.5 max-w-xs truncate text-xs text-muted">
+                          <p className="mt-0.5 max-w-xs truncate text-xs text-muted" title={monitor.url}>
                             <span className="font-mono">{monitor.method}</span> {monitor.url}
                           </p>
                         </td>
@@ -261,7 +261,8 @@ export default function MonitorsPage() {
 
         <p className="text-xs text-muted">
           Checks run in the background on Supabase Cron, not in this browser tab. “Check now” marks the
-          monitor as due; the next worker run picks it up within about a minute.
+          monitor as due; the next worker run picks it up within about a minute. Paused monitors are
+          skipped until you resume them.
         </p>
       </div>
     </DashboardLayout>

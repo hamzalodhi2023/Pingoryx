@@ -147,11 +147,11 @@ export function Toggle({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-4 sm:justify-between sm:gap-2">
-      <div>
-        <p className="text-sm font-medium text-ink truncate">{label}</p>
+    <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+      <div className="min-w-0">
+        <p className="break-words text-sm font-medium text-ink">{label}</p>
         {description ? (
-          <p className="text-sm text-muted truncate">{description}</p>
+          <p className="break-words text-sm text-muted">{description}</p>
         ) : null}
       </div>
       <button
@@ -202,16 +202,16 @@ export function Card({
     >
       {title || actions ? (
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-edge px-5 py-4">
-          <div>
+          <div className="min-w-0">
             {title ? (
-              <h2 className="text-base font-semibold text-ink">{title}</h2>
+              <h2 className="break-words text-base font-semibold text-ink">{title}</h2>
             ) : null}
             {description ? (
-              <p className="mt-0.5 text-sm text-muted">{description}</p>
+              <p className="mt-0.5 break-words text-sm text-muted">{description}</p>
             ) : null}
           </div>
           {actions ? (
-            <div className="flex items-center gap-2">{actions}</div>
+            <div className="flex shrink-0 items-center gap-2">{actions}</div>
           ) : null}
         </header>
       ) : null}
@@ -240,7 +240,7 @@ export function Badge({
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium",
         badgeTones[tone],
         className,
       )}
@@ -273,10 +273,10 @@ export function StatCard({
           </span>
         ) : null}
       </div>
-      <p className="mt-3 text-2xl font-semibold tracking-tight text-ink">
+      <p className="mt-3 break-words text-2xl font-semibold tracking-tight text-ink">
         {value}
       </p>
-      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
+      {hint ? <p className="mt-1 break-words text-xs text-muted">{hint}</p> : null}
     </div>
   );
 }
@@ -373,12 +373,12 @@ export function PageHeader({
 }) {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+      <div className="min-w-0">
+        <h1 className="break-words text-xl font-semibold tracking-tight text-ink sm:text-2xl">
           {title}
         </h1>
         {description ? (
-          <p className="mt-1 text-sm text-muted">{description}</p>
+          <p className="mt-1 break-words text-sm text-muted">{description}</p>
         ) : null}
       </div>
       {actions ? (

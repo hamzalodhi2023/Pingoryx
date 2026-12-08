@@ -137,7 +137,7 @@ export default function IncidentsPage() {
                           incident.status === 'resolved' ? 'text-success' : 'text-danger'
                         }
                       />
-                      <h2 className="text-sm font-semibold text-ink">{incident.title}</h2>
+                      <h2 className="min-w-0 break-words text-sm font-semibold text-ink">{incident.title}</h2>
                       <Badge tone={incident.status === 'resolved' ? 'success' : statusTone(incident.severity === 'critical' ? 'down' : 'paused')}>
                         {incident.severity}
                       </Badge>
@@ -147,14 +147,14 @@ export default function IncidentsPage() {
                     </div>
 
                     <p className="mt-1 text-sm text-muted">
-                      <Link to={`/monitors/${incident.monitor_id}`} className="font-medium text-accent hover:underline">
+                      <Link to={`/monitors/${incident.monitor_id}`} className="break-words font-medium text-accent hover:underline">
                         {monitorName(incident.monitor_id)}
                       </Link>{' '}
                       · detected {relativeTime(incident.detected_at)} · duration {duration(incident)}
                     </p>
 
                     {incident.description ? (
-                      <p className="mt-2 whitespace-pre-line text-sm text-muted">{incident.description}</p>
+                      <p className="mt-2 whitespace-pre-line break-words text-sm text-muted">{incident.description}</p>
                     ) : null}
 
                     <p className="mt-2 text-xs text-faint">
