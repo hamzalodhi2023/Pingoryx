@@ -35,7 +35,9 @@ import {
   StatCard,
 } from '../components/ui'
 import { useApp } from '../context/AppContext'
-import { fetchAnalytics, fetchIncidents, fetchMonitors } from '../lib/api'
+import { useLiveData } from '../context/LiveDataContext'
+import { useLiveSync } from '../hooks/useLiveSync'
+import { fetchAnalytics, fetchIncidents } from '../lib/api'
 import {
   formatMs,
   formatShortDate,
@@ -53,9 +55,6 @@ const chartTooltip = {
   fontSize: 12,
 }
 
-/** Automatic refresh interval for the dashboard (read-only polling, not monitoring). */
-const REFRESH_MS = 30_000
-
 function hostOf(url: string): string {
   try {
     return new URL(url).host
@@ -66,8 +65,10 @@ function hostOf(url: string): string {
 
 export default function Dashboard() {
   const { client, workspace, profile, role } = useApp()
+  // Monitors and their health come from the shared coordinator: one fetch for the whole
+  // app, and the same values drive the global DOWN banner.
+  const { monitors, downMonitors, health, revision } = useLiveData()
   const [analytics, setAnalytics] = useState<WorkspaceAnalytics | null>(null)
-  const [monitors, setMonitors] = useState<Monitor[]>([])
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [recentChecks, setRecentChecks] = useState<Check[]>([])
   const [loading, setLoading] = useState(true)
@@ -94,29 +95,15 @@ export default function Dashboard() {
         const to = new Date()
         const from = new Date(to.getTime() - 24 * 60 * 60 * 1000)
 
-        const [nextAnalytics, nextMonitors, nextIncidents] = await Promise.all([
+        const [nextAnalytics, nextIncidents] = await Promise.all([
           fetchAnalytics(client, workspace.id, from, to),
-          fetchMonitors(client, workspace.id),
           fetchIncidents(client, workspace.id),
         ])
 
         if (!mounted.current) return
         setAnalytics(nextAnalytics)
-        setMonitors(nextMonitors)
         setIncidents(nextIncidents)
         setUpdatedAt(new Date())
-
-        if (nextMonitors.length > 0) {
-          const { data } = await client
-            .from('monitor_check_history')
-            .select('*')
-            .in('monitor_id', nextMonitors.map((monitor) => monitor.id))
-            .order('check_at', { ascending: false })
-            .limit(8)
-          if (mounted.current) setRecentChecks((data ?? []) as Check[])
-        } else {
-          setRecentChecks([])
-        }
       } catch (loadError) {
         if (mounted.current && mode !== 'poll') {
           setError(loadError instanceof Error ? loadError.message : 'Could not load the dashboard.')
@@ -135,14 +122,34 @@ export default function Dashboard() {
     void load('initial')
   }, [load])
 
-  // Keep the dashboard live: the server-side worker writes new checks continuously,
-  // so the view re-reads them while the tab is visible.
+  // No local timer: the coordinator owns the 30s cadence and this re-read only the
+  // dashboard-specific aggregates.
+  useLiveSync(() => void load('poll'))
+
+  const monitorIds = useMemo(() => monitors.map((monitor) => monitor.id), [monitors])
+  const monitorIdKey = monitorIds.join(',')
+
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void load('poll')
-    }, REFRESH_MS)
-    return () => window.clearInterval(timer)
-  }, [load])
+    if (!client || monitorIds.length === 0) {
+      setRecentChecks([])
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      const { data } = await client
+        .from('monitor_check_history')
+        .select('*')
+        .in('monitor_id', monitorIds)
+        .order('check_at', { ascending: false })
+        .limit(8)
+      if (!cancelled) setRecentChecks((data ?? []) as Check[])
+    })()
+    return () => {
+      cancelled = true
+    }
+    // monitorIdKey keeps this effect stable when the array identity changes but ids do not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, monitorIdKey, revision])
 
   const totals = analytics?.totals
   const activeIncidents = useMemo(
@@ -185,8 +192,8 @@ export default function Dashboard() {
   )
 
   const monitorName = (id: string) => monitorById.get(id)?.name ?? 'Monitor'
-  const hasMonitors = (totals?.total_monitors ?? 0) > 0
-  const downCount = totals?.down_monitors ?? 0
+  const hasMonitors = monitors.length > 0
+  const downCount = downMonitors.length
 
   return (
     <DashboardLayout>
@@ -361,7 +368,8 @@ export default function Dashboard() {
                     <tbody className="divide-y divide-edge">
                       {monitors.map((monitor) => {
                         const stats = totalsByMonitorId.get(monitor.id)
-                        const status = monitor.is_active ? (stats?.last_status ?? null) : 'paused'
+                        // Derived health, not the raw last check: stale data is UNKNOWN.
+                        const status = health[monitor.id] ?? 'unknown'
                         return (
                           <tr key={monitor.id} className="transition-colors hover:bg-canvas/60">
                             <td className="px-5 py-3">
@@ -379,8 +387,6 @@ export default function Dashboard() {
                                 <Badge tone="muted">
                                   <Clock size={11} /> paused
                                 </Badge>
-                              ) : status === null ? (
-                                <Badge tone="muted">pending</Badge>
                               ) : status === 'up' ? (
                                 <Badge tone={statusTone(status)}>
                                   <CheckCircle2 size={11} /> up

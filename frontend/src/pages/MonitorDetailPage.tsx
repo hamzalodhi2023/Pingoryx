@@ -23,6 +23,8 @@ import {
   StatCard,
 } from '../components/ui'
 import { useApp } from '../context/AppContext'
+import { useLiveData } from '../context/LiveDataContext'
+import { useLiveSync } from '../hooks/useLiveSync'
 import {
   deleteMonitor,
   fetchAnalytics,
@@ -43,6 +45,7 @@ export default function MonitorDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { client, workspace, canWrite } = useApp()
+  const { health } = useLiveData()
 
   const [monitor, setMonitor] = useState<Monitor | null>(null)
   const [checks, setChecks] = useState<Check[]>([])
@@ -55,10 +58,12 @@ export default function MonitorDetailPage() {
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!client || !workspace || !id) return
-    setLoading(true)
-    setError(null)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     try {
       const to = new Date()
       const from = new Date(to.getTime() - 24 * 60 * 60 * 1000)
@@ -90,12 +95,11 @@ export default function MonitorDetailPage() {
     void load()
   }, [load])
 
+  useLiveSync(() => void load(true))
+
   const stats = analytics?.monitors?.[0]
-  const currentStatus = monitor
-    ? !monitor.is_active
-      ? 'paused'
-      : stats?.last_status ?? 'unknown'
-    : 'unknown'
+  // Derived health, so a stale check can never present as up or down.
+  const currentStatus = monitor ? health[monitor.id] ?? 'unknown' : 'unknown'
 
   const chartData = useMemo(
     () =>

@@ -5,6 +5,7 @@ import App from './App.tsx'
 import './index.css'
 import { ThemeProvider } from './context/ThemeContext'
 import { AppProvider } from './context/AppContext'
+import { LiveDataProvider } from './context/LiveDataContext'
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 
@@ -34,7 +35,9 @@ root.render(
       {clerkPublishableKey ? (
         <ClerkProvider publishableKey={clerkPublishableKey} afterSignOutUrl="/">
           <AppProvider>
-            <App />
+            <LiveDataProvider>
+              <App />
+            </LiveDataProvider>
           </AppProvider>
         </ClerkProvider>
       ) : (

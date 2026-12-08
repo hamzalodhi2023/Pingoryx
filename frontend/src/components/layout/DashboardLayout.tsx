@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
+import DowntimeAlarmBanner from '../DowntimeAlarmBanner'
 import ThemeToggle from './ThemeToggle'
 import { Badge, cx } from '../ui'
 
@@ -197,6 +198,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
           ) : null}
           <ThemeToggle />
         </header>
+        <DowntimeAlarmBanner />
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:py-8">{children}</main>
       </div>
     </div>

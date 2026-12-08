@@ -4,32 +4,31 @@ import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react'
 import DashboardLayout from '../components/layout/DashboardLayout'
 import { Badge, Button, EmptyState, ErrorBanner, PageHeader, Skeleton, cx } from '../components/ui'
 import { useApp } from '../context/AppContext'
-import { fetchIncidents, fetchMonitors, resolveIncident } from '../lib/api'
+import { useLiveData } from '../context/LiveDataContext'
+import { useLiveSync } from '../hooks/useLiveSync'
+import { acknowledgeIncident, fetchIncidents } from '../lib/api'
 import { formatDateTime, formatDuration, relativeTime, statusTone } from '../lib/format'
-import type { Incident, Monitor } from '../lib/types'
+import type { Incident } from '../lib/types'
 
 type Filter = 'active' | 'resolved' | 'all'
 
 export default function IncidentsPage() {
   const { client, workspace, canWrite } = useApp()
+  const { monitors } = useLiveData()
   const [incidents, setIncidents] = useState<Incident[]>([])
-  const [monitors, setMonitors] = useState<Monitor[]>([])
   const [filter, setFilter] = useState<Filter>('active')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!client || !workspace) return
-    setLoading(true)
-    setError(null)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     try {
-      const [nextIncidents, nextMonitors] = await Promise.all([
-        fetchIncidents(client, workspace.id),
-        fetchMonitors(client, workspace.id),
-      ])
-      setIncidents(nextIncidents)
-      setMonitors(nextMonitors)
+      setIncidents(await fetchIncidents(client, workspace.id))
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load incidents.')
     } finally {
@@ -40,6 +39,8 @@ export default function IncidentsPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useLiveSync(() => void load(true))
 
   const monitorName = (id: string) => monitors.find((monitor) => monitor.id === id)?.name ?? 'Monitor'
 
@@ -53,14 +54,16 @@ export default function IncidentsPage() {
     return incidents
   }, [incidents, filter])
 
-  const resolve = async (incident: Incident) => {
+  const acknowledge = async (incident: Incident) => {
     if (!client) return
     setBusyId(incident.id)
     try {
-      const updated = await resolveIncident(client, incident.id)
+      const updated = await acknowledgeIncident(client, incident.id)
       setIncidents((previous) => previous.map((item) => (item.id === updated.id ? updated : item)))
-    } catch (resolveError) {
-      setError(resolveError instanceof Error ? resolveError.message : 'Could not resolve the incident.')
+    } catch (acknowledgeError) {
+      setError(
+        acknowledgeError instanceof Error ? acknowledgeError.message : 'Could not acknowledge the incident.',
+      )
     } finally {
       setBusyId(null)
     }
@@ -82,7 +85,7 @@ export default function IncidentsPage() {
       <div className="space-y-6">
         <PageHeader
           title="Incidents"
-          description={`${activeCount} active · opened automatically after consecutive failed checks`}
+          description={`${activeCount} active · opened and resolved automatically by the monitoring worker`}
           actions={
             <Button variant="secondary" onClick={() => void load()} loading={loading}>
               <RefreshCw size={15} /> Refresh
@@ -160,14 +163,14 @@ export default function IncidentsPage() {
                     </p>
                   </div>
 
-                  {canWrite && incident.status !== 'resolved' ? (
+                  {canWrite && incident.status === 'open' ? (
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() => void resolve(incident)}
+                      onClick={() => void acknowledge(incident)}
                       loading={busyId === incident.id}
                     >
-                      Resolve
+                      Acknowledge
                     </Button>
                   ) : null}
                 </div>

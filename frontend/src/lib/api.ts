@@ -294,15 +294,29 @@ export const fetchIncidents = (
   return unwrap(query);
 };
 
-export function resolveIncident(client: SupabaseClient, id: string): Promise<Incident> {
-  return unwrap(
+/**
+ * Acknowledge an open incident.
+ *
+ * The UI must not resolve incidents itself: recovery is owned by the worker's
+ * `manage_incident_lifecycle` (two consecutive successful checks, a recovery alert and
+ * duration metadata). A client-side `status = 'resolved'` could mark a still-failing
+ * monitor as recovered and suppress its downtime alarm. Acknowledging is safe — it
+ * records that a human saw the incident and cannot claim recovery.
+ */
+export async function acknowledgeIncident(client: SupabaseClient, id: string): Promise<Incident> {
+  const updated = await unwrap<Incident | null>(
     client
       .from('incidents')
-      .update({ status: 'resolved', resolved_at: new Date().toISOString() })
+      .update({ status: 'acknowledged' })
       .eq('id', id)
+      .eq('status', 'open')
       .select()
-      .single(),
+      .maybeSingle(),
   );
+  if (!updated) {
+    throw new Error('This incident is no longer open. It may already be acknowledged or resolved.');
+  }
+  return updated;
 }
 
 /* ---------------------------------------------------------------- analytics */

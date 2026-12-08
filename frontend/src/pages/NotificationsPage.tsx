@@ -14,6 +14,7 @@ import {
   Toggle,
 } from '../components/ui'
 import { useApp } from '../context/AppContext'
+import { useLiveSync } from '../hooks/useLiveSync'
 import { fetchAlertHistory, fetchNotificationPrefs, saveNotificationPrefs } from '../lib/api'
 import { formatDateTime } from '../lib/format'
 import type { AlertHistoryItem, NotificationPrefs } from '../lib/types'
@@ -29,10 +30,12 @@ export default function NotificationsPage() {
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!client || !workspace || !userId) return
-    setLoading(true)
-    setError(null)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     try {
       const [nextPrefs, nextHistory] = await Promise.all([
         fetchNotificationPrefs(client, userId),
@@ -50,6 +53,17 @@ export default function NotificationsPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  // Alert history is written by the worker, so it refreshes with everything else.
+  // Unsaved form edits are preserved because only `history` is replaced.
+  useLiveSync(async () => {
+    if (!client || !workspace) return
+    try {
+      setHistory(await fetchAlertHistory(client, workspace.id))
+    } catch {
+      // A background refresh must never clear the form or replace a visible error.
+    }
+  })
 
   const save = async () => {
     if (!client || !prefs || !userId) return

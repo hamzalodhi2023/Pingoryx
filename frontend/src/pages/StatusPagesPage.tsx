@@ -16,15 +16,16 @@ import {
   Toggle,
 } from '../components/ui'
 import { useApp } from '../context/AppContext'
+import { useLiveData } from '../context/LiveDataContext'
+import { useLiveSync } from '../hooks/useLiveSync'
 import {
   createStatusPage,
   deleteStatusPage,
-  fetchMonitors,
   fetchStatusPages,
   setStatusPageMonitors,
   updateStatusPage,
 } from '../lib/api'
-import type { Monitor, StatusPage } from '../lib/types'
+import type { StatusPage } from '../lib/types'
 
 function slugify(value: string): string {
   return value
@@ -36,8 +37,8 @@ function slugify(value: string): string {
 
 export default function StatusPagesPage() {
   const { client, workspace, isAdmin } = useApp()
+  const { monitors } = useLiveData()
   const [pages, setPages] = useState<StatusPage[]>([])
-  const [monitors, setMonitors] = useState<Monitor[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -47,17 +48,14 @@ export default function StatusPagesPage() {
   const [form, setForm] = useState({ name: '', slug: '', description: '', is_public: true })
   const [selected, setSelected] = useState<string[]>([])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!client || !workspace) return
-    setLoading(true)
-    setError(null)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     try {
-      const [nextPages, nextMonitors] = await Promise.all([
-        fetchStatusPages(client, workspace.id),
-        fetchMonitors(client, workspace.id),
-      ])
-      setPages(nextPages)
-      setMonitors(nextMonitors)
+      setPages(await fetchStatusPages(client, workspace.id))
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load status pages.')
     } finally {
@@ -68,6 +66,8 @@ export default function StatusPagesPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useLiveSync(() => void load(true))
 
   const openCreate = () => {
     setForm({ name: '', slug: '', description: '', is_public: true })

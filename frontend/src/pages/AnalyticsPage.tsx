@@ -25,9 +25,11 @@ import {
   cx,
 } from '../components/ui'
 import { useApp } from '../context/AppContext'
-import { fetchAnalytics, fetchMonitors } from '../lib/api'
+import { useLiveData } from '../context/LiveDataContext'
+import { useLiveSync } from '../hooks/useLiveSync'
+import { fetchAnalytics } from '../lib/api'
 import { formatDuration, formatMs, formatShortDate, formatUptime, statusTone } from '../lib/format'
-import type { Monitor, WorkspaceAnalytics } from '../lib/types'
+import type { WorkspaceAnalytics } from '../lib/types'
 
 type RangeKey = '24h' | '7d' | '30d'
 
@@ -47,26 +49,31 @@ const tooltipStyle = {
 
 export default function AnalyticsPage() {
   const { client, workspace, canWrite } = useApp()
+  const { monitors } = useLiveData()
   const [range, setRange] = useState<RangeKey>('24h')
   const [monitorFilter, setMonitorFilter] = useState<string>('all')
   const [analytics, setAnalytics] = useState<WorkspaceAnalytics | null>(null)
-  const [monitors, setMonitors] = useState<Monitor[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!client || !workspace) return
-    setLoading(true)
-    setError(null)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     try {
       const to = new Date()
       const from = new Date(to.getTime() - ranges[range].hours * 60 * 60 * 1000)
-      const [nextAnalytics, nextMonitors] = await Promise.all([
-        fetchAnalytics(client, workspace.id, from, to, monitorFilter === 'all' ? undefined : monitorFilter),
-        fetchMonitors(client, workspace.id),
-      ])
-      setAnalytics(nextAnalytics)
-      setMonitors(nextMonitors)
+      setAnalytics(
+        await fetchAnalytics(
+          client,
+          workspace.id,
+          from,
+          to,
+          monitorFilter === 'all' ? undefined : monitorFilter,
+        ),
+      )
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load analytics.')
     } finally {
@@ -77,6 +84,8 @@ export default function AnalyticsPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useLiveSync(() => void load(true))
 
   const totals = analytics?.totals
 

@@ -13,10 +13,11 @@ import {
   cx,
 } from '../components/ui'
 import { useApp } from '../context/AppContext'
+import { useLiveData } from '../context/LiveDataContext'
+import { useLiveSync } from '../hooks/useLiveSync'
 import {
   deleteMonitor,
   fetchAnalytics,
-  fetchMonitors,
   requestMonitorCheck,
   updateMonitor,
 } from '../lib/api'
@@ -25,26 +26,23 @@ import type { AnalyticsMonitor, Monitor, WorkspaceAnalytics } from '../lib/types
 
 export default function MonitorsPage() {
   const { client, workspace, canWrite } = useApp()
-  const [monitors, setMonitors] = useState<Monitor[]>([])
+  const { monitors, health } = useLiveData()
   const [analytics, setAnalytics] = useState<WorkspaceAnalytics | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!client || !workspace) return
-    setLoading(true)
-    setError(null)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     try {
       const to = new Date()
       const from = new Date(to.getTime() - 24 * 60 * 60 * 1000)
-      const [nextMonitors, nextAnalytics] = await Promise.all([
-        fetchMonitors(client, workspace.id),
-        fetchAnalytics(client, workspace.id, from, to),
-      ])
-      setMonitors(nextMonitors)
-      setAnalytics(nextAnalytics)
+      setAnalytics(await fetchAnalytics(client, workspace.id, from, to))
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not load monitors.')
     } finally {
@@ -55,6 +53,8 @@ export default function MonitorsPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useLiveSync(() => void load(true))
 
   const statsByMonitor = useMemo(() => {
     const map = new Map<string, AnalyticsMonitor>()
@@ -187,9 +187,8 @@ export default function MonitorsPage() {
                 <tbody>
                   {filtered.map((monitor) => {
                     const stats = statsByMonitor.get(monitor.id)
-                    const status = !monitor.is_active
-                      ? 'paused'
-                      : stats?.last_status ?? 'unknown'
+                    // Stale checks show as unknown instead of a stale up/down badge.
+                    const status = health[monitor.id] ?? 'unknown'
                     return (
                       <tr key={monitor.id} className="border-b border-edge last:border-0 hover:bg-canvas/60">
                         <td className="px-4 py-3">
