@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth, useSignIn } from '@clerk/react'
 import { Button, Field, Input } from '../components/ui'
-import { GithubIcon, GoogleIcon } from '../components/BrandIcons'
+import Logo from '../components/Logo'
 import { clerkErrorMessage } from '../lib/files'
 
 type Mode = 'password' | 'reset-request' | 'reset-code' | 'reset-password'
@@ -235,11 +235,9 @@ export default function SignInPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <Button variant="secondary" type="button" onClick={() => void oauth('oauth_google')} disabled={pending}>
-                  <GoogleIcon /> Google
+                  <Logo variant="icon" size={20} dark={false} /> Google
                 </Button>
-                <Button variant="secondary" type="button" onClick={() => void oauth('oauth_github')} disabled={pending}>
-                  <GithubIcon /> GitHub
-                </Button>
+                <Button variant="secondary" type="button" onClick={() => void oauth('oauth_github')}>GitHub</Button>
               </div>
             </form>
           ) : null}

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import DowntimeAlarmBanner from '../DowntimeAlarmBanner'
+import Logo from '../Logo'
 import ThemeToggle from './ThemeToggle'
 import { Badge, cx } from '../ui'
 
@@ -324,10 +325,10 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
             className={cx('flex min-w-0 items-center gap-2 text-lg font-semibold tracking-tight', collapsed && 'lg:gap-0')}
             aria-label="Pingoryx dashboard"
           >
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent text-sm font-bold text-on-accent">
-              P
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-accent/10">
+              <Logo variant="icon" size={20} dark={false} />
             </span>
-            <span className={cx('truncate', collapsed && 'lg:hidden')}>Pingoryx</span>
+            <span className={cx('truncate', collapsed && 'lg:hidden')}>pingoryx</span>
           </Link>
           <button
             type="button"

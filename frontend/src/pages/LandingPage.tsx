@@ -12,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react'
 import ThemeToggle from '../components/layout/ThemeToggle'
+import Logo from '../components/Logo'
 import { Badge, Button } from '../components/ui'
 
 const features = [
@@ -53,9 +54,9 @@ export default function LandingPage() {
       <nav className="sticky top-0 z-50 border-b border-edge bg-panel/95 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link to="/" className="flex items-center gap-2 text-lg font-semibold text-ink">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent">
-              <Monitor size={17} />
-            </span>
+                          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/10 text-accent">
+                <Logo variant="icon" size={18} dark={false} />
+              </span>
             Pingoryx
           </Link>
           <div className="flex items-center gap-2 sm:gap-3">
@@ -76,6 +77,9 @@ export default function LandingPage() {
           <h1 className="mt-5 text-4xl font-semibold tracking-tight text-ink sm:text-5xl">
             Know the moment your API breaks
           </h1>
+          <p className="mt-2 text-xs text-faint">
+            Runs on Supabase and Clerk free tiers. No credit card, no fake dashboards.
+          </p>
           <p className="mx-auto mt-5 max-w-2xl text-lg text-muted">
             Pingoryx checks your endpoints on a schedule, records real uptime and latency, and opens
             incidents when something goes wrong — with personal or team workspaces.

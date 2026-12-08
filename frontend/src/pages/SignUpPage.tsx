@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth, useSignUp } from '@clerk/react'
 import { Loader2 } from 'lucide-react'
 import { Button, Field, Input } from '../components/ui'
-import { GithubIcon, GoogleIcon } from '../components/BrandIcons'
+import Logo from '../components/Logo'
 import { clerkErrorMessage } from '../lib/files'
 
 type Step = 'form' | 'verify'
@@ -261,10 +261,10 @@ export default function SignUpPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <Button variant="secondary" onClick={() => void oauth('oauth_google')} type="button" disabled={pending}>
-              <GoogleIcon /> Google
+              <Logo variant="icon" size={20} dark={false} /> Google
             </Button>
             <Button variant="secondary" onClick={() => void oauth('oauth_github')} type="button" disabled={pending}>
-              <GithubIcon /> GitHub
+              GitHub
             </Button>
           </div>
 
