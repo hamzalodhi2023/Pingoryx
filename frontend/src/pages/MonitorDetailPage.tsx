@@ -5,12 +5,14 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
+  Eraser,
   Loader2,
   Pause,
   Play,
   RefreshCw,
   Settings2,
   Trash2,
+  X,
 } from 'lucide-react'
 import {
   CartesianGrid,
@@ -38,6 +40,7 @@ import { useApp } from '../context/AppContext'
 import { useLiveData } from '../context/LiveDataContext'
 import { useLiveSync } from '../hooks/useLiveSync'
 import {
+  clearMonitorCheckHistory,
   deleteMonitor,
   fetchAnalytics,
   fetchChecks,
@@ -66,7 +69,7 @@ export default function MonitorDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { client, workspace, canWrite } = useApp()
-  const { health } = useLiveData()
+  const { health, refresh } = useLiveData()
 
   const [monitor, setMonitor] = useState<Monitor | null>(null)
   const [checks, setChecks] = useState<Check[]>([])
@@ -78,8 +81,13 @@ export default function MonitorDetailPage() {
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [clearOpen, setClearOpen] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [clearError, setClearError] = useState<string | null>(null)
+  const [clearNotice, setClearNotice] = useState<{ count: number } | null>(null)
   const [checkState, setCheckState] = useState<ManualCheckUi>({ phase: 'idle' })
   const trackerRef = useRef(new ManualCheckTracker())
+  const clearInFlightRef = useRef(false)
   const mountedRef = useRef(true)
 
   const load = useCallback(async (silent = false) => {
@@ -131,6 +139,9 @@ export default function MonitorDetailPage() {
   // A different monitor means a different check history and check state.
   useEffect(() => {
     setCheckState({ phase: 'idle' })
+    setClearNotice(null)
+    setClearError(null)
+    setClearOpen(false)
   }, [id])
 
   const stats = analytics?.monitors?.[0]
@@ -244,6 +255,38 @@ export default function MonitorDetailPage() {
     }
   }
 
+  /**
+   * Delete this monitor's check rows through the authorized RPC, then reload the page
+   * data and ask the shared live-data coordinator to refresh the rest of the app.
+   * `clearInFlightRef` is the single-flight guard: it closes the gap before React
+   * re-renders the disabled confirm button, so a double click cannot send two RPCs.
+   */
+  const clearHistory = async () => {
+    if (!client || !monitor || clearInFlightRef.current) return
+    clearInFlightRef.current = true
+    setClearing(true)
+    setClearError(null)
+    try {
+      const deleted = await clearMonitorCheckHistory(client, monitor.id)
+      setClearOpen(false)
+      setClearNotice({ count: deleted })
+      setCheckState({ phase: 'idle' })
+      await load(true)
+      void refresh()
+    } catch (clearHistoryError) {
+      const message = clearHistoryError instanceof Error ? clearHistoryError.message : ''
+      // The RPC runs in one transaction, so a failure leaves the history untouched.
+      setClearError(
+        /not authorized|permission denied/i.test(message)
+          ? 'You do not have permission to clear this monitor’s check history.'
+          : 'Could not clear the check history. Nothing was deleted.',
+      )
+    } finally {
+      clearInFlightRef.current = false
+      setClearing(false)
+    }
+  }
+
   if (loading) {
     return (
       <DashboardLayout>
@@ -306,7 +349,13 @@ export default function MonitorDetailPage() {
                 {monitor.is_active ? <Pause size={15} /> : <Play size={15} />}
                 {monitor.is_active ? 'Pause' : 'Resume'}
               </Button>
-              <Button variant="secondary" onClick={() => setEditing(true)}>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setError(null)
+                  setEditing(true)
+                }}
+              >
                 <Settings2 size={15} /> Edit
               </Button>
               <Button
@@ -390,6 +439,32 @@ export default function MonitorDetailPage() {
 
         {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
 
+        {clearNotice ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-start gap-3 rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-sm"
+          >
+            <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-success" aria-hidden />
+            <p className="min-w-0 flex-1 break-words text-ink">
+              {clearNotice.count > 0
+                ? `${clearNotice.count.toLocaleString()} check${clearNotice.count === 1 ? '' : 's'} deleted. `
+                : 'Check history cleared. '}
+              {monitor.is_active
+                ? 'New checks will appear after the next scheduled run.'
+                : 'Resume the monitor to start a fresh history.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setClearNotice(null)}
+              aria-label="Dismiss message"
+              className="shrink-0 rounded p-0.5 text-muted hover:text-ink"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        ) : null}
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard label="Uptime 24h" value={formatUptime(stats?.uptime_percentage)} tone="success" />
           <StatCard label="Average" value={formatMs(stats?.avg_response_ms)} />
@@ -440,7 +515,27 @@ export default function MonitorDetailPage() {
         </Card>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <Card title="Recent checks" className="lg:col-span-2">
+          <Card
+            title="Recent checks"
+            className="lg:col-span-2"
+            actions={
+              canWrite ? (
+                <Button
+                  variant="dangerGhost"
+                  size="sm"
+                  onClick={() => {
+                    setClearError(null)
+                    setClearOpen(true)
+                  }}
+                  disabled={checks.length === 0 || clearing}
+                  title={checks.length === 0 ? 'There is no check history to clear.' : undefined}
+                  aria-label={`Clear check history for ${monitor.name}`}
+                >
+                  <Eraser size={14} /> Clear check history
+                </Button>
+              ) : undefined
+            }
+          >
             {checks.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted">No check history yet.</p>
             ) : (
@@ -543,19 +638,116 @@ export default function MonitorDetailPage() {
 
       <Modal
         open={editing}
-        onClose={() => setEditing(false)}
+        onClose={() => {
+          if (saving) return
+          setEditing(false)
+          setError(null)
+        }}
         title="Edit monitor"
         description="Changes apply on the next scheduled check."
         wide
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                if (saving) return
+                setEditing(false)
+                setError(null)
+              }}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" form="edit-monitor-form" loading={saving}>
+              Save changes
+            </Button>
+          </>
+        }
       >
         <MonitorForm
+          formId="edit-monitor-form"
+          showActions={false}
           initial={monitor}
           secretStatus={secretStatus}
           submitting={saving}
+          error={error}
           submitLabel="Save changes"
           onSubmit={handleSave}
-          onCancel={() => setEditing(false)}
         />
+      </Modal>
+
+      <Modal
+        open={clearOpen}
+        onClose={() => {
+          if (clearing) return
+          setClearOpen(false)
+          setClearError(null)
+        }}
+        title="Clear check history"
+        description={`This permanently deletes the recorded checks for “${monitor.name}”.`}
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                if (clearing) return
+                setClearOpen(false)
+                setClearError(null)
+              }}
+              disabled={clearing}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => void clearHistory()}
+              loading={clearing}
+              disabled={clearing}
+            >
+              <Eraser size={15} /> Clear check history
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="rounded-lg border border-danger/30 bg-danger/5 p-4">
+            <div className="flex gap-3">
+              <AlertCircle className="mt-0.5 shrink-0 text-danger" size={18} aria-hidden />
+              <div className="min-w-0 space-y-1">
+                <p className="break-words text-sm font-semibold text-ink">{monitor.name}</p>
+                <p className="break-words text-sm text-muted">
+                  {monitor.method} {monitor.url}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <p className="break-words text-sm text-muted">
+            Every stored check for this monitor will be deleted permanently. The check count,
+            response-time chart and uptime figures will be recalculated from the new history, and
+            the last-check timestamp will reset until the next check is recorded.
+          </p>
+          <p className="break-words text-sm text-muted">
+            The monitor itself, its URL, headers, method, interval and expected status are kept.
+            Incidents and alert history are also kept because they are the audit trail of what
+            happened, not derived check rows.
+          </p>
+          <p className="break-words text-sm font-medium text-danger">
+            {monitor.is_active
+              ? 'This cannot be undone. Monitoring continues automatically; the next scheduled check starts a fresh history.'
+              : 'This cannot be undone. The monitor is paused, so fresh history begins when you resume it.'}
+          </p>
+
+          {clearError ? (
+            <p
+              role="alert"
+              className="break-words rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger"
+            >
+              {clearError}
+            </p>
+          ) : null}
+        </div>
       </Modal>
     </DashboardLayout>
   )

@@ -16,7 +16,7 @@ export function cx(
 
 /* -------------------------------------------------------------------- Button */
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "dangerGhost";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -32,6 +32,8 @@ const buttonVariants: Record<ButtonVariant, string> = {
     "bg-transparent text-muted hover:bg-canvas hover:text-ink border border-transparent",
   danger:
     "bg-danger text-on-accent hover:bg-danger/90 border border-transparent",
+  dangerGhost:
+    "bg-transparent text-danger hover:bg-danger/10 border border-danger/30",
 };
 
 export function Button({
@@ -82,15 +84,15 @@ export function Field({
   htmlFor?: string;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-1.5">
       <label htmlFor={htmlFor} className="block text-sm font-medium text-ink">
         {label}
         {required ? <span className="ml-0.5 text-danger">*</span> : null}
       </label>
       {children}
-      {hint && !error ? <p className="text-xs text-muted">{hint}</p> : null}
+      {hint && !error ? <p className="break-words text-xs text-muted">{hint}</p> : null}
       {error ? (
-        <p className="text-xs text-danger" role="alert">
+        <p className="break-words text-xs text-danger" role="alert">
           {error}
         </p>
       ) : null}
@@ -432,27 +434,27 @@ export function Modal({
           wide ? "max-w-2xl" : "max-w-lg",
         )}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-edge px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-ink">{title}</h2>
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-edge px-4 py-4 sm:px-5">
+          <div className="min-w-0">
+            <h2 className="break-words text-base font-semibold text-ink">{title}</h2>
             {description ? (
-              <p className="mt-0.5 text-sm text-muted">{description}</p>
+              <p className="mt-0.5 break-words text-sm text-muted">{description}</p>
             ) : null}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="rounded-lg p-1 text-muted hover:bg-canvas hover:text-ink"
+            className="shrink-0 rounded-lg p-1 text-muted hover:bg-canvas hover:text-ink"
           >
             <X size={18} />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
           {children}
         </div>
         {footer ? (
-          <div className="flex shrink-0 justify-end gap-2 border-t border-edge px-5 py-3">
+          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-edge px-4 py-3 sm:px-5">
             {footer}
           </div>
         ) : null}

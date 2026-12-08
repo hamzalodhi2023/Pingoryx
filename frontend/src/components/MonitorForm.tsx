@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Field, Input, Select, Textarea, Toggle } from './ui'
 import type { MonitorInput, MonitorSecretsInput } from '../lib/api'
 import type { AuthType, HttpMethod, Monitor, MonitorSecretStatus } from '../lib/types'
@@ -56,6 +56,10 @@ interface MonitorFormProps {
   submitLabel: string
   onSubmit: (input: MonitorInput, secrets: MonitorSecretsInput | null) => Promise<void>
   onCancel?: () => void
+  /** Used by a modal footer to submit this form from outside the scroll area. */
+  formId?: string
+  /** Render the action row inside the form. Turn off when the parent owns the footer. */
+  showActions?: boolean
 }
 
 export default function MonitorForm({
@@ -66,6 +70,8 @@ export default function MonitorForm({
   submitLabel,
   onSubmit,
   onCancel,
+  formId,
+  showActions = true,
 }: MonitorFormProps) {
   const [values, setValues] = useState<MonitorInput>(
     initial
@@ -95,6 +101,14 @@ export default function MonitorForm({
     (initial?.response_assertions ?? []).map((assertion) => `${assertion.path} = ${assertion.equals}`).join('\n'),
   )
   const [localError, setLocalError] = useState<string | null>(null)
+  const errorRef = useRef<HTMLParagraphElement | null>(null)
+
+  // A modal keeps the action buttons outside the scrolling body, so a validation error
+  // near the bottom can otherwise be invisible. Bring it into view when it appears.
+  useEffect(() => {
+    if (!localError && !error) return
+    errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [localError, error])
 
   const update = <K extends keyof MonitorInput>(key: K, value: MonitorInput[K]) =>
     setValues((previous) => ({ ...previous, [key]: value }))
@@ -168,7 +182,7 @@ export default function MonitorForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+    <form id={formId} onSubmit={handleSubmit} className="space-y-5 sm:space-y-6" noValidate>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Monitor name" htmlFor="monitor-name" required>
           <Input
@@ -200,7 +214,7 @@ export default function MonitorForm({
         />
       </Field>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Method" htmlFor="monitor-method">
           <Select
             id="monitor-method"
@@ -249,7 +263,7 @@ export default function MonitorForm({
         </Field>
       </div>
 
-      <div className="rounded-lg border border-edge bg-canvas p-4">
+      <div className="rounded-lg border border-edge bg-canvas p-3 sm:p-4">
         <p className="text-sm font-medium text-ink">Response validation (optional)</p>
         <p className="mt-0.5 text-xs text-muted">
           One assertion per line, e.g. <code className="rounded bg-panel px-1">status = ok</code>. Paths use dot
@@ -263,7 +277,7 @@ export default function MonitorForm({
         />
       </div>
 
-      <div className="rounded-lg border border-edge bg-canvas p-4">
+      <div className="rounded-lg border border-edge bg-canvas p-3 sm:p-4">
         <p className="text-sm font-medium text-ink">Request configuration (optional)</p>
         <p className="mt-0.5 text-xs text-muted">
           Headers, bodies and credentials are stored server-side and are never returned to the browser.
@@ -282,76 +296,74 @@ export default function MonitorForm({
             />
           </Field>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Authentication" htmlFor="monitor-auth">
-              <Select
-                id="monitor-auth"
-                value={authType}
-                onChange={(event) => setAuthType(event.target.value as AuthType)}
-              >
-                <option value="none">None</option>
-                <option value="bearer">Bearer token</option>
-                <option value="api_key">API key header</option>
-                <option value="basic">Basic auth</option>
-              </Select>
-            </Field>
+          <Field label="Authentication" htmlFor="monitor-auth">
+            <Select
+              id="monitor-auth"
+              value={authType}
+              onChange={(event) => setAuthType(event.target.value as AuthType)}
+            >
+              <option value="none">None</option>
+              <option value="bearer">Bearer token</option>
+              <option value="api_key">API key header</option>
+              <option value="basic">Basic auth</option>
+            </Select>
+          </Field>
 
-            {authType === 'bearer' ? (
-              <Field label="Token" htmlFor="monitor-token">
+          {authType === 'bearer' ? (
+            <Field label="Token" htmlFor="monitor-token">
+              <Input
+                id="monitor-token"
+                type="password"
+                value={authToken}
+                onChange={(event) => setAuthToken(event.target.value)}
+                placeholder="••••••••"
+                autoComplete="off"
+              />
+            </Field>
+          ) : null}
+
+          {authType === 'api_key' ? (
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              <Field label="Header name" htmlFor="monitor-header-name">
                 <Input
-                  id="monitor-token"
+                  id="monitor-header-name"
+                  value={authHeaderName}
+                  onChange={(event) => setAuthHeaderName(event.target.value)}
+                />
+              </Field>
+              <Field label="Header value" htmlFor="monitor-header-value">
+                <Input
+                  id="monitor-header-value"
                   type="password"
-                  value={authToken}
-                  onChange={(event) => setAuthToken(event.target.value)}
-                  placeholder="••••••••"
+                  value={authHeaderValue}
+                  onChange={(event) => setAuthHeaderValue(event.target.value)}
                   autoComplete="off"
                 />
               </Field>
-            ) : null}
+            </div>
+          ) : null}
 
-            {authType === 'api_key' ? (
-              <>
-                <Field label="Header name" htmlFor="monitor-header-name">
-                  <Input
-                    id="monitor-header-name"
-                    value={authHeaderName}
-                    onChange={(event) => setAuthHeaderName(event.target.value)}
-                  />
-                </Field>
-                <Field label="Header value" htmlFor="monitor-header-value">
-                  <Input
-                    id="monitor-header-value"
-                    type="password"
-                    value={authHeaderValue}
-                    onChange={(event) => setAuthHeaderValue(event.target.value)}
-                    autoComplete="off"
-                  />
-                </Field>
-              </>
-            ) : null}
-
-            {authType === 'basic' ? (
-              <>
-                <Field label="Username" htmlFor="monitor-user">
-                  <Input
-                    id="monitor-user"
-                    value={authUser}
-                    onChange={(event) => setAuthUser(event.target.value)}
-                    autoComplete="off"
-                  />
-                </Field>
-                <Field label="Password" htmlFor="monitor-pass">
-                  <Input
-                    id="monitor-pass"
-                    type="password"
-                    value={authPass}
-                    onChange={(event) => setAuthPass(event.target.value)}
-                    autoComplete="off"
-                  />
-                </Field>
-              </>
-            ) : null}
-          </div>
+          {authType === 'basic' ? (
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              <Field label="Username" htmlFor="monitor-user">
+                <Input
+                  id="monitor-user"
+                  value={authUser}
+                  onChange={(event) => setAuthUser(event.target.value)}
+                  autoComplete="off"
+                />
+              </Field>
+              <Field label="Password" htmlFor="monitor-pass">
+                <Input
+                  id="monitor-pass"
+                  type="password"
+                  value={authPass}
+                  onChange={(event) => setAuthPass(event.target.value)}
+                  autoComplete="off"
+                />
+              </Field>
+            </div>
+          ) : null}
 
           <Field label="Request body" htmlFor="monitor-body" hint="Sent for POST, PUT, PATCH and DELETE.">
             <Textarea
@@ -372,22 +384,27 @@ export default function MonitorForm({
       />
 
       {localError || error ? (
-        <p className="rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger" role="alert">
+        <p
+          ref={errorRef}
+          className="break-words rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger"
+          role="alert"
+        >
           {localError ?? error}
         </p>
       ) : null}
 
-      {/* Stays reachable at the bottom of a scrollable dialog on every viewport height. */}
-      <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-edge bg-panel px-5 pb-1 pt-3">
-        <Button type="submit" loading={submitting}>
-          {submitLabel}
-        </Button>
-        {onCancel ? (
-          <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting}>
-            Cancel
+      {showActions ? (
+        <div className="flex flex-col-reverse gap-2 border-t border-edge pt-4 sm:flex-row">
+          <Button type="submit" loading={submitting}>
+            {submitLabel}
           </Button>
-        ) : null}
-      </div>
+          {onCancel ? (
+            <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting}>
+              Cancel
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </form>
   )
 }

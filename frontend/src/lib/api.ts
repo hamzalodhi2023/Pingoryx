@@ -261,6 +261,19 @@ export const getMonitorSecretStatus = (
 export const requestMonitorCheck = (client: SupabaseClient, monitorId: string): Promise<boolean> =>
   unwrap(client.rpc('request_monitor_check', { p_monitor_id: monitorId }));
 
+/**
+ * Permanently delete every recorded check for one monitor.
+ *
+ * Authorization, row locking and the deletion all happen inside the
+ * `clear_monitor_check_history` RPC so a client cannot reach another tenant's history
+ * or delete the monitor itself. The returned number is the deleted row count.
+ */
+export const clearMonitorCheckHistory = (
+  client: SupabaseClient,
+  monitorId: string,
+): Promise<number> =>
+  unwrap(client.rpc('clear_monitor_check_history', { p_monitor_id: monitorId }));
+
 export const fetchChecks = (
   client: SupabaseClient,
   monitorId: string,
