@@ -5,6 +5,7 @@ import { Button, Field, Input } from '../components/ui'
 import { GithubIcon, GoogleIcon } from '../components/BrandIcons'
 import Logo from '../components/Logo'
 import { clerkErrorMessage } from '../lib/files'
+import { usePageMeta } from '../lib/seo'
 
 type Mode = 'password' | 'reset-request' | 'reset-code' | 'reset-password'
 
@@ -12,6 +13,7 @@ export default function SignInPage() {
   const { isSignedIn, isLoaded: authLoaded } = useAuth()
   const { signIn } = useSignIn()
   const navigate = useNavigate()
+  usePageMeta('/sign-in')
 
   const [mode, setMode] = useState<Mode>('password')
   const [email, setEmail] = useState('')

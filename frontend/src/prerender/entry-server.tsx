@@ -44,4 +44,16 @@ export function renderRoute(path: string): string {
   )
 }
 
-export { PUBLIC_PAGES, PUBLIC_PATHS, buildHeadTags, canonicalUrl, SITE_URL } from '../lib/seo'
+export {
+  PUBLIC_PAGES,
+  PUBLIC_PATHS,
+  AUTH_PAGES,
+  AUTH_PATHS,
+  INDEXABLE_PAGES,
+  INDEXABLE_PATHS,
+  PRIVATE_PATHS,
+  buildHeadTags,
+  metaTags,
+  canonicalUrl,
+  SITE_URL,
+} from '../lib/seo'

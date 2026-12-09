@@ -1,10 +1,38 @@
-# Pingoryx — robots policy for the public website.
-# The dashboard, authentication screens and workspace tools are private:
-# they are excluded from crawling and from sitemap.xml.
+# Pingoryx — robots.txt
+#
+# Public marketing and documentation pages are allowed. Sign-in and sign-up are
+# public pages, so they are allowed and indexable (see their meta robots tags).
+# Private application pages are disallowed and also send "noindex, nofollow".
+#
+# robots.txt is not a security control. Private routes still require a signed-in
+# Clerk session and Supabase row level security hides workspace data.
+# JavaScript and CSS are never blocked, because the crawler needs them to render.
 
 User-agent: *
 Allow: /
 
+# Static assets required for rendering (also covered by Allow: /).
+Allow: /assets/
+Allow: /og-image.png
+Allow: /favicon.svg
+
+# Public pages that must be crawled. Listed explicitly for clarity.
+Allow: /sign-in
+Allow: /sign-up
+Allow: /features
+Allow: /docs
+Allow: /faq
+Allow: /about
+Allow: /contact
+Allow: /privacy
+Allow: /terms
+
+# Public status pages are shareable, but they are marked "noindex, follow" so
+# customers' service names never appear in search results. They are allowed
+# here so a crawler can read that noindex tag.
+Allow: /status/
+
+# Private application and workspace routes. Authentication is required.
 Disallow: /dashboard
 Disallow: /monitors
 Disallow: /incidents
@@ -14,12 +42,7 @@ Disallow: /notifications
 Disallow: /settings
 Disallow: /onboarding
 Disallow: /invite
-Disallow: /sign-in
-Disallow: /sign-up
 Disallow: /sso-callback
 Disallow: /404
-
-# Public status pages are shareable but not useful in search results.
-Disallow: /status/
 
 Sitemap: https://pingoryx.app/sitemap.xml

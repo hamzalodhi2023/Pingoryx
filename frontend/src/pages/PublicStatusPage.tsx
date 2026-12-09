@@ -5,6 +5,7 @@ import { Badge, Button, Card, EmptyState, ErrorBanner, Spinner, cx } from '../co
 import ThemeToggle from '../components/layout/ThemeToggle'
 import { getAnonClient, isSupabaseConfigured } from '../lib/supabase'
 import { fetchPublicStatusPage } from '../lib/api'
+import { useNoIndex } from '../lib/seo'
 import { formatDateTime, formatUptime, relativeTime, statusTone } from '../lib/format'
 import type { PublicStatusPage as StatusPageData } from '../lib/types'
 
@@ -21,6 +22,10 @@ export default function PublicStatusPage() {
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A status page is public but must not appear in search results: it shows a
+  // customer's service names. noindex (not a robots.txt block) so the crawler
+  // can read this directive.
+  useNoIndex(page?.name ? `${page.name} status | Pingoryx` : 'Status | Pingoryx')
 
   const load = useCallback(async () => {
     if (!slug) return

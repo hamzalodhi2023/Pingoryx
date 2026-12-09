@@ -1,7 +1,10 @@
 import { Link } from 'react-router-dom'
 import { Button } from '../components/ui'
+import { useNoIndex } from '../lib/seo'
 
 export default function NotFoundPage() {
+  useNoIndex('Page not found | Pingoryx')
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 text-center">
       <p className="text-sm font-medium text-accent">404</p>

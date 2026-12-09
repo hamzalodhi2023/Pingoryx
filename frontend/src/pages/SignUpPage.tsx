@@ -6,6 +6,7 @@ import { Button, Field, Input } from '../components/ui'
 import { GithubIcon, GoogleIcon } from '../components/BrandIcons'
 import Logo from '../components/Logo'
 import { clerkErrorMessage } from '../lib/files'
+import { usePageMeta } from '../lib/seo'
 
 type Step = 'form' | 'verify'
 
@@ -13,6 +14,7 @@ export default function SignUpPage() {
   const { isSignedIn, isLoaded: authLoaded } = useAuth()
   const { signUp } = useSignUp()
   const navigate = useNavigate()
+  usePageMeta('/sign-up')
 
   const [step, setStep] = useState<Step>('form')
   const [form, setForm] = useState({

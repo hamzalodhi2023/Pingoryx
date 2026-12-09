@@ -16,6 +16,17 @@ export const SITE_URL = (
   (import.meta.env.VITE_SITE_URL as string | undefined) ?? 'https://pingoryx.app'
 ).replace(/\/+$/, '')
 
+/** One shared social image for every page. 1200x630 PNG in frontend/public. */
+export const OG_IMAGE_URL = `${SITE_URL}/og-image.png`
+export const OG_IMAGE_ALT =
+  'Pingoryx radar logo on a dark navy background with the text: uptime and API monitoring.'
+
+/** Robots directive for pages that should be indexed. */
+export const ROBOTS_INDEX =
+  'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+/** Robots directive for public pages that must stay out of search results. */
+export const ROBOTS_NOINDEX = 'noindex, follow'
+
 export const CONTACT_EMAIL = 'hamzalodhi2023@gmail.com'
 export const GITHUB_URL = 'https://github.com/hamzalodhi2023'
 export const LINKEDIN_URL = 'https://www.linkedin.com/in/hamzakhanlodhi'
@@ -35,6 +46,8 @@ export interface PageMeta {
   keywords: string[]
   priority: string
   changeFrequency: 'weekly' | 'monthly' | 'yearly'
+  /** Alt text for the social image, when the default does not fit the page. */
+  imageAlt?: string
   jsonLd: Record<string, unknown>[]
 }
 
@@ -337,8 +350,60 @@ export const PUBLIC_PAGES: Record<string, PageMeta> = {
   },
 }
 
-/** Public routes in sitemap order. */
+/**
+ * Sign-in and sign-up are real public pages, so they are indexable and listed in
+ * the sitemap. Their body is rendered by the client (Clerk needs a browser), so
+ * the build writes their head tags into a static shell instead of prerendering
+ * the form. They carry no breadcrumb: they are not part of the marketing tree.
+ */
+export const AUTH_PAGES: Record<string, PageMeta> = {
+  '/sign-in': {
+    path: '/sign-in',
+    title: 'Sign In to Pingoryx | Uptime Monitoring',
+    description:
+      'Sign in to your Pingoryx workspace to manage HTTP monitors, read uptime and latency, and respond to incidents. Email and password, Google or GitHub.',
+    keywords: ['Pingoryx sign in', 'uptime monitoring login', 'API monitoring dashboard login'],
+    priority: '0.5',
+    changeFrequency: 'yearly',
+    jsonLd: [webPage('/sign-in', 'Sign in', 'Sign in to a Pingoryx workspace.')],
+  },
+  '/sign-up': {
+    path: '/sign-up',
+    title: 'Create a Free Account | Pingoryx Uptime Monitoring',
+    description:
+      'Create a free Pingoryx account and add your first HTTP monitor in minutes. Sign up with email, Google or GitHub. No credit card and no trial timer.',
+    keywords: ['Pingoryx sign up', 'free uptime monitoring account', 'create monitoring account'],
+    priority: '0.5',
+    changeFrequency: 'yearly',
+    jsonLd: [webPage('/sign-up', 'Create an account', 'Create a free Pingoryx account.')],
+  },
+}
+
+/** Marketing routes, in sitemap order. */
 export const PUBLIC_PATHS = Object.keys(PUBLIC_PAGES)
+
+/** Auth routes that are public and indexable. */
+export const AUTH_PATHS = Object.keys(AUTH_PAGES)
+
+/** Every page that is both prerendered and listed in sitemap.xml. */
+export const INDEXABLE_PAGES: Record<string, PageMeta> = { ...PUBLIC_PAGES, ...AUTH_PAGES }
+export const INDEXABLE_PATHS = Object.keys(INDEXABLE_PAGES)
+
+/** Paths that must never be indexed or published in the sitemap. */
+export const PRIVATE_PATHS = [
+  '/dashboard',
+  '/monitors',
+  '/monitors/new',
+  '/monitors/:id',
+  '/incidents',
+  '/analytics',
+  '/status-pages',
+  '/notifications',
+  '/settings',
+  '/onboarding',
+  '/invite/:token',
+  '/sso-callback',
+] as const
 
 export function canonicalUrl(path: string): string {
   return path === '/' ? `${SITE_URL}/` : `${SITE_URL}${path}`
@@ -352,33 +417,56 @@ function escapeAttribute(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
+export interface MetaTag {
+  attribute: 'name' | 'property'
+  key: string
+  content: string
+}
+
+/**
+ * Every meta tag a public page needs, in one list. The prerender script and the
+ * browser hook both read this list, so the static HTML and client-side head can
+ * never disagree.
+ */
+export function metaTags(meta: PageMeta): MetaTag[] {
+  const url = canonicalUrl(meta.path)
+  const imageAlt = meta.imageAlt ?? OG_IMAGE_ALT
+  return [
+    { attribute: 'name', key: 'description', content: meta.description },
+    { attribute: 'name', key: 'keywords', content: meta.keywords.join(', ') },
+    { attribute: 'name', key: 'robots', content: ROBOTS_INDEX },
+    { attribute: 'name', key: 'author', content: SITE_NAME },
+    { attribute: 'property', key: 'og:type', content: 'website' },
+    { attribute: 'property', key: 'og:site_name', content: SITE_NAME },
+    { attribute: 'property', key: 'og:locale', content: 'en_US' },
+    { attribute: 'property', key: 'og:title', content: meta.title },
+    { attribute: 'property', key: 'og:description', content: meta.description },
+    { attribute: 'property', key: 'og:url', content: url },
+    { attribute: 'property', key: 'og:image', content: OG_IMAGE_URL },
+    { attribute: 'property', key: 'og:image:type', content: 'image/png' },
+    { attribute: 'property', key: 'og:image:width', content: '1200' },
+    { attribute: 'property', key: 'og:image:height', content: '630' },
+    { attribute: 'property', key: 'og:image:alt', content: imageAlt },
+    { attribute: 'name', key: 'twitter:card', content: 'summary_large_image' },
+    { attribute: 'name', key: 'twitter:title', content: meta.title },
+    { attribute: 'name', key: 'twitter:description', content: meta.description },
+    { attribute: 'name', key: 'twitter:image', content: OG_IMAGE_URL },
+    { attribute: 'name', key: 'twitter:image:alt', content: imageAlt },
+  ]
+}
+
 /**
  * Head markup for one public page. Used by the prerender script so the HTML that
  * crawlers receive already has the correct title, description and structured data.
  */
 export function buildHeadTags(meta: PageMeta): string {
-  const url = canonicalUrl(meta.path)
-  const image = `${SITE_URL}/og-image.png`
   const tags = [
     `<title>${escapeAttribute(meta.title)}</title>`,
-    `<meta name="description" content="${escapeAttribute(meta.description)}" />`,
-    `<meta name="keywords" content="${escapeAttribute(meta.keywords.join(', '))}" />`,
-    `<link rel="canonical" href="${url}" />`,
-    `<meta name="robots" content="index, follow, max-image-preview:large" />`,
-    `<meta property="og:type" content="website" />`,
-    `<meta property="og:site_name" content="${SITE_NAME}" />`,
-    `<meta property="og:locale" content="en_US" />`,
-    `<meta property="og:title" content="${escapeAttribute(meta.title)}" />`,
-    `<meta property="og:description" content="${escapeAttribute(meta.description)}" />`,
-    `<meta property="og:url" content="${url}" />`,
-    `<meta property="og:image" content="${image}" />`,
-    `<meta property="og:image:width" content="1200" />`,
-    `<meta property="og:image:height" content="630" />`,
-    `<meta property="og:image:alt" content="Pingoryx uptime and API monitoring" />`,
-    `<meta name="twitter:card" content="summary_large_image" />`,
-    `<meta name="twitter:title" content="${escapeAttribute(meta.title)}" />`,
-    `<meta name="twitter:description" content="${escapeAttribute(meta.description)}" />`,
-    `<meta name="twitter:image" content="${image}" />`,
+    ...metaTags(meta).map(
+      (tag) =>
+        `<meta ${tag.attribute}="${tag.key}" content="${escapeAttribute(tag.content)}" />`,
+    ),
+    `<link rel="canonical" href="${canonicalUrl(meta.path)}" />`,
     `<script type="application/ld+json">${JSON.stringify({
       '@context': 'https://schema.org',
       '@graph': meta.jsonLd,
@@ -424,33 +512,37 @@ function upsertJsonLd(jsonLd: Record<string, unknown>[]) {
 /** Apply a public page's metadata in the browser (client-side navigation). */
 export function usePageMeta(path: string) {
   useEffect(() => {
-    const meta = PUBLIC_PAGES[path]
+    const meta = INDEXABLE_PAGES[path]
     if (!meta) return
-    const url = canonicalUrl(path)
     document.title = meta.title
-    upsertMeta('name', 'description', meta.description)
-    upsertMeta('name', 'keywords', meta.keywords.join(', '))
-    upsertMeta('name', 'robots', 'index, follow, max-image-preview:large')
-    upsertMeta('property', 'og:type', 'website')
-    upsertMeta('property', 'og:site_name', SITE_NAME)
-    upsertMeta('property', 'og:title', meta.title)
-    upsertMeta('property', 'og:description', meta.description)
-    upsertMeta('property', 'og:url', url)
-    upsertMeta('property', 'og:image', `${SITE_URL}/og-image.png`)
-    upsertMeta('name', 'twitter:card', 'summary_large_image')
-    upsertMeta('name', 'twitter:title', meta.title)
-    upsertMeta('name', 'twitter:description', meta.description)
-    upsertMeta('name', 'twitter:image', `${SITE_URL}/og-image.png`)
-    upsertCanonical(url)
+    for (const tag of metaTags(meta)) {
+      upsertMeta(tag.attribute, tag.key, tag.content)
+    }
+    upsertCanonical(canonicalUrl(path))
     upsertJsonLd(meta.jsonLd)
   }, [path])
+}
+
+/**
+ * Keep a public page out of search results without blocking the crawler, so the
+ * noindex directive can actually be read. Used for dynamic status pages.
+ */
+export function useNoIndex(title?: string) {
+  useEffect(() => {
+    if (title) document.title = title
+    upsertMeta('name', 'robots', ROBOTS_NOINDEX)
+    const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+    canonical?.remove()
+    const jsonLd = document.getElementById('pingoryx-page-jsonld')
+    jsonLd?.remove()
+  }, [title])
 }
 
 /**
  * Keep authenticated screens out of search results. robots.txt already disallows
  * them; this covers a crawler that follows a direct link.
  */
-export function useNoIndex() {
+export function usePrivatePage() {
   useEffect(() => {
     upsertMeta('name', 'robots', 'noindex, nofollow')
     const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')
