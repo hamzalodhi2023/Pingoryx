@@ -15,10 +15,15 @@ import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadEnv } from 'vite'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const distDir = path.join(root, 'dist')
-const siteUrl = (process.env.VITE_SITE_URL || 'https://pingoryx.app').replace(/\/+$/, '')
+const fileEnv = loadEnv(process.env.NODE_ENV || 'production', path.resolve(root, '..'), 'VITE_')
+const siteUrl = (process.env.VITE_SITE_URL?.trim() || fileEnv.VITE_SITE_URL?.trim() || 'https://pingoryx.vercel.app').replace(
+  /\/+$/,
+  '',
+)
 const failures = []
 const notes = []
 

@@ -11,10 +11,16 @@ import { useEffect } from 'react'
 
 export const SITE_NAME = 'Pingoryx'
 
-/** Canonical origin. Override with VITE_SITE_URL for a custom domain. */
-export const SITE_URL = (
-  (import.meta.env.VITE_SITE_URL as string | undefined) ?? 'https://pingoryx.app'
-).replace(/\/+$/, '')
+/** Verified production origin of the public site. */
+export const DEFAULT_SITE_URL = 'https://pingoryx.vercel.app'
+
+/**
+ * Canonical origin. VITE_SITE_URL overrides it for another deployment. A blank
+ * value is ignored, so an empty line in .env.local cannot produce relative URLs.
+ */
+const configuredSiteUrl = (import.meta.env.VITE_SITE_URL as string | undefined)?.trim()
+
+export const SITE_URL = (configuredSiteUrl || DEFAULT_SITE_URL).replace(/\/+$/, '')
 
 /** One shared social image for every page. 1200x630 PNG in frontend/public. */
 export const OG_IMAGE_URL = `${SITE_URL}/og-image.png`

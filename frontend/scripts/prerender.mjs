@@ -19,11 +19,19 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { loadEnv } from 'vite'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const distDir = path.join(root, 'dist')
 const ssrDir = path.join(root, 'dist-ssr')
-const siteUrl = (process.env.VITE_SITE_URL || 'https://pingoryx.app').replace(/\/+$/, '')
+
+// Same resolution order as the app: an explicit build variable, then the
+// repository-root .env.local that Vite also reads, then the verified domain.
+const fileEnv = loadEnv(process.env.NODE_ENV || 'production', path.resolve(root, '..'), 'VITE_')
+const siteUrl = (process.env.VITE_SITE_URL?.trim() || fileEnv.VITE_SITE_URL?.trim() || 'https://pingoryx.vercel.app').replace(
+  /\/+$/,
+  '',
+)
 
 const entry = pathToFileURL(path.join(ssrDir, 'entry-server.js')).href
 const { renderRoute, PUBLIC_PATHS, INDEXABLE_PAGES, INDEXABLE_PATHS, buildHeadTags } =

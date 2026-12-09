@@ -45,4 +45,4 @@ Disallow: /invite
 Disallow: /sso-callback
 Disallow: /404
 
-Sitemap: https://pingoryx.app/sitemap.xml
+Sitemap: https://pingoryx.vercel.app/sitemap.xml

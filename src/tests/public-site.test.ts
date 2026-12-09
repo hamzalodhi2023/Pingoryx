@@ -354,7 +354,7 @@ describe('crawl rules and prerendering', () => {
     expect(robots).toContain('Allow: /sign-in')
     expect(robots).toContain('Allow: /sign-up')
     expect(robots).toContain('Allow: /status/')
-    expect(robots).toContain('Sitemap: https://pingoryx.app/sitemap.xml')
+    expect(robots).toContain(`Sitemap: ${SITE_URL}/sitemap.xml`)
 
     for (const routePath of PUBLIC_PATHS) {
       if (routePath !== '/') expect(robots).toContain(`Allow: ${routePath}`)

@@ -90,7 +90,7 @@ export interface DetailRow {
   multiline?: boolean;
 }
 
-const DEFAULT_APP_BASE_URL = 'https://pingoryx.app';
+const DEFAULT_APP_BASE_URL = 'https://pingoryx.vercel.app';
 
 const SENSITIVE_QUERY_PARAM =
   /^(api[_-]?key|apikey|key|token|access[_-]?token|refresh[_-]?token|auth|authorization|secret|client[_-]?secret|password|passwd|pwd|sig|signature|credential|credentials)$/i;

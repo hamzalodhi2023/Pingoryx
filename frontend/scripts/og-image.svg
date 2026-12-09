@@ -63,7 +63,7 @@
       <text x="490" y="495">Status pages</text>
     </g>
 
-    <text x="88" y="572" fill="#6F829B" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif" font-size="22">pingoryx.app</text>
+    <text x="88" y="572" fill="#6F829B" font-family="DejaVu Sans, Liberation Sans, Arial, sans-serif" font-size="22">pingoryx.vercel.app</text>
     <rect x="88" y="590" width="96" height="4" rx="2" fill="#27C5F5"/>
   </g>
 </svg>

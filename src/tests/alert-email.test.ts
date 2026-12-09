@@ -421,8 +421,8 @@ describe('sanitisation and URL handling', () => {
   it('validates the app base URL and refuses non-http schemes', () => {
     expect(normalizeBaseUrl('https://app.example.com/')).toBe('https://app.example.com');
     expect(normalizeBaseUrl('https://app.example.com/base/')).toBe('https://app.example.com/base');
-    expect(normalizeBaseUrl('javascript:alert(1)')).toBe('https://pingoryx.app');
-    expect(normalizeBaseUrl('')).toBe('https://pingoryx.app');
+    expect(normalizeBaseUrl('javascript:alert(1)')).toBe('https://pingoryx.vercel.app');
+    expect(normalizeBaseUrl('')).toBe('https://pingoryx.vercel.app');
   });
 
   it('builds links only for the validated app base and encodes identifiers', () => {
