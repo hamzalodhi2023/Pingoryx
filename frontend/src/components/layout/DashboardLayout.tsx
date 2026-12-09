@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
+import { useNoIndex } from '../../lib/seo'
 import DowntimeAlarmBanner from '../DowntimeAlarmBanner'
 import Logo from '../Logo'
 import ThemeToggle from './ThemeToggle'
@@ -268,6 +269,7 @@ function AccountMenu({ collapsed }: { collapsed: boolean }) {
 
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const location = useLocation()
+  useNoIndex()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const { workspace, role } = useApp()

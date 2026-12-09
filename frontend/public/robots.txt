@@ -1,0 +1,25 @@
+# Pingoryx — robots policy for the public website.
+# The dashboard, authentication screens and workspace tools are private:
+# they are excluded from crawling and from sitemap.xml.
+
+User-agent: *
+Allow: /
+
+Disallow: /dashboard
+Disallow: /monitors
+Disallow: /incidents
+Disallow: /analytics
+Disallow: /status-pages
+Disallow: /notifications
+Disallow: /settings
+Disallow: /onboarding
+Disallow: /invite
+Disallow: /sign-in
+Disallow: /sign-up
+Disallow: /sso-callback
+Disallow: /404
+
+# Public status pages are shareable but not useful in search results.
+Disallow: /status/
+
+Sitemap: https://pingoryx.app/sitemap.xml
